@@ -16,12 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.unit.sp
 import com.datadrift.ui.theme.*
 import com.datadrift.ui.viewmodel.DriftUiState
@@ -31,7 +31,8 @@ import kotlin.math.*
 @Composable
 fun HomeScreen(
     viewModel           : DriftViewModel,
-    onNavigateToResults : () -> Unit
+    onNavigateToResults : () -> Unit,
+    onNavigateToSettings: () -> Unit = {}
 ) {
     val context      = LocalContext.current
     val referenceUri by viewModel.referenceUri.collectAsState()
@@ -39,9 +40,9 @@ fun HomeScreen(
     val uiState      by viewModel.uiState.collectAsState()
     val isLoading    = uiState is DriftUiState.Loading
 
-    LaunchedEffect(uiState) {
-        if (uiState is DriftUiState.Success) onNavigateToResults()
-    }
+//    LaunchedEffect(uiState) {
+//        if (uiState is DriftUiState.Success) onNavigateToResults()
+//    }
 
     fun uriToFileName(uri: Uri?): String? =
         uri?.lastPathSegment?.substringAfterLast("/")
@@ -72,16 +73,16 @@ fun HomeScreen(
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
 
-    val headerAlpha   by animateFloatAsState(if (visible) 1f else 0f, tween(600, 0),   label = "h")
-    val card1Alpha    by animateFloatAsState(if (visible) 1f else 0f, tween(600, 200), label = "c1")
-    val card2Alpha    by animateFloatAsState(if (visible) 1f else 0f, tween(600, 350), label = "c2")
-    val btnAlpha      by animateFloatAsState(if (visible) 1f else 0f, tween(600, 500), label = "btn")
-    val statsAlpha    by animateFloatAsState(if (visible) 1f else 0f, tween(600, 650), label = "st")
+    val headerAlpha   by animateFloatAsState(if (visible) 1f else 0f, tween(250, 0),   label = "h")
+    val card1Alpha    by animateFloatAsState(if (visible) 1f else 0f, tween(250, 80), label = "c1")
+    val card2Alpha    by animateFloatAsState(if (visible) 1f else 0f, tween(250, 130), label = "c2")
+    val btnAlpha      by animateFloatAsState(if (visible) 1f else 0f, tween(250, 180), label = "btn")
+    val statsAlpha    by animateFloatAsState(if (visible) 1f else 0f, tween(250, 220), label = "st")
 
-    val headerOffset  by animateFloatAsState(if (visible) 0f else 40f, tween(700, 0, EaseOutBack),   label = "ho")
-    val card1Offset   by animateFloatAsState(if (visible) 0f else 30f, tween(700, 200, EaseOutBack), label = "c1o")
-    val card2Offset   by animateFloatAsState(if (visible) 0f else 30f, tween(700, 350, EaseOutBack), label = "c2o")
-    val btnOffset     by animateFloatAsState(if (visible) 0f else 20f, tween(700, 500, EaseOutBack), label = "bo")
+    val headerOffset  by animateFloatAsState(if (visible) 0f else 40f, tween(280, 0, EaseOutBack),   label = "ho")
+    val card1Offset   by animateFloatAsState(if (visible) 0f else 30f, tween(280, 80, EaseOutBack), label = "c1o")
+    val card2Offset   by animateFloatAsState(if (visible) 0f else 30f, tween(280, 130, EaseOutBack), label = "c2o")
+    val btnOffset     by animateFloatAsState(if (visible) 0f else 20f, tween(280, 180, EaseOutBack), label = "bo")
 
     Box(Modifier.fillMaxSize()) {
 
@@ -127,6 +128,22 @@ fun HomeScreen(
                 }
                 x += spacing
             }
+        }
+
+        // ── Settings button overlay ──────────────────────────────────────────
+        IconButton(
+            onClick = onNavigateToSettings,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 48.dp, end = 16.dp)
+                .size(40.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Settings,
+                contentDescription = "Settings",
+                tint = TextSecondary,
+                modifier = Modifier.size(22.dp)
+            )
         }
 
         // ── Scrollable content ───────────────────────────────────────────────
@@ -340,7 +357,9 @@ fun HomeScreen(
                 DetectButton(
                     enabled   = canDetect,
                     isLoading = isLoading,
-                    onClick   = { viewModel.runDetection(context) }
+                    onClick   = { viewModel.runDetection(context,label = "Upload from homescreen")
+                        onNavigateToResults()
+                    }
                 )
             }
 

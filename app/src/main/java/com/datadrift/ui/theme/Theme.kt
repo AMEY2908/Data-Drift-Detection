@@ -33,6 +33,7 @@ val SeverityNone   = NeonGreen
 val SeverityLow    = NeonYellow
 val SeverityMedium = NeonOrange
 val SeverityHigh   = NeonRed
+val SeverityNoDrift = Color(0xFF22C55E)
 
 // Legacy aliases
 val DriftBlue       = NeonBlue
