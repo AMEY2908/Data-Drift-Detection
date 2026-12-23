@@ -1,6 +1,10 @@
 package com.datadrift.ui.screens
 
 import android.net.Uri
+import android.provider.OpenableColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.datadrift.BuildConfig
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -29,6 +33,27 @@ import com.datadrift.ui.viewmodel.DriftViewModel
 import kotlin.math.*
 
 @Composable
+private fun selectedName(uri: Uri?): String? {
+    if (uri == null) return null
+    val resolver = LocalContext.current.contentResolver
+    return key(uri) {
+        val name by produceState("Selected CSV", uri) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                        val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0 && it.moveToFirst()) it.getString(index) else null
+                    }?.takeIf { it.isNotBlank() } ?: "Selected CSV"
+                } catch (_: RuntimeException) {
+                    "Selected CSV"
+                }
+            }
+        }
+        name
+    }
+}
+
+@Composable
 fun HomeScreen(
     viewModel           : DriftViewModel,
     onNavigateToResults : () -> Unit,
@@ -40,12 +65,11 @@ fun HomeScreen(
     val uiState      by viewModel.uiState.collectAsState()
     val isLoading    = uiState is DriftUiState.Loading
 
-//    LaunchedEffect(uiState) {
-//        if (uiState is DriftUiState.Success) onNavigateToResults()
-//    }
-
-    fun uriToFileName(uri: Uri?): String? =
-        uri?.lastPathSegment?.substringAfterLast("/")
+    LaunchedEffect(uiState) {
+        if (uiState is DriftUiState.Success && viewModel.takeResultsNavigation()) {
+            onNavigateToResults()
+        }
+    }
 
     val refPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         viewModel.setReferenceUri(it)
@@ -132,6 +156,7 @@ fun HomeScreen(
 
         // ── Settings button overlay ──────────────────────────────────────────
         IconButton(
+            enabled = !isLoading,
             onClick = onNavigateToSettings,
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -198,9 +223,9 @@ fun HomeScreen(
                             .padding(horizontal = 14.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            "ML MONITORING",
+                            "ML MONITORING  ·  v${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = NeonCyan, letterSpacing = 3.sp, fontWeight = FontWeight.Bold
+                                color = NeonCyan, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold
                             )
                         )
                     }
@@ -252,7 +277,7 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(10.dp))
 
             // ── Section label ─────────────────────────────────────────────────
             Box(Modifier.alpha(card1Alpha).offset(y = card1Offset.dp).fillMaxWidth()) {
@@ -265,10 +290,16 @@ fun HomeScreen(
                             color = TextSecondary, letterSpacing = 2.sp
                         )
                     )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        enabled = !isLoading,
+                        onClick = { viewModel.runSample(context) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = NeonCyan)
+                    ) { Text("Run sample") }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
 
             // ── Reference Upload Card ─────────────────────────────────────────
             Box(Modifier.alpha(card1Alpha).offset(y = card1Offset.dp)) {
@@ -276,14 +307,15 @@ fun HomeScreen(
                     label      = "Reference Dataset",
                     sublabel   = "Historical / baseline data",
                     emoji      = "📂",
-                    fileName   = uriToFileName(referenceUri),
+                    fileName   = selectedName(referenceUri),
                     accentColor= NeonCyan,
                     stepNumber = "01",
+                    enabled    = !isLoading,
                     onClick    = { refPicker.launch("text/*") }
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(2.dp))
 
             // Connector line between cards
             Box(Modifier.alpha(card2Alpha)) {
@@ -292,20 +324,17 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(BgCard)
-                            .border(1.dp, BorderNeon, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("↕", fontSize = 12.sp, color = NeonCyan)
-                    }
+                    TextButton(
+                        enabled = !isLoading && (referenceUri != null || currentUri != null),
+                        onClick = viewModel::swapFiles,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = NeonCyan, disabledContentColor = TextSecondary
+                        )
+                    ) { Text("↕  Swap files") }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(2.dp))
 
             // ── Current Upload Card ───────────────────────────────────────────
             Box(Modifier.alpha(card2Alpha).offset(y = card2Offset.dp)) {
@@ -313,14 +342,15 @@ fun HomeScreen(
                     label      = "Current Dataset",
                     sublabel   = "New / production data",
                     emoji      = "📊",
-                    fileName   = uriToFileName(currentUri),
+                    fileName   = selectedName(currentUri),
                     accentColor= NeonPurple,
                     stepNumber = "02",
+                    enabled    = !isLoading,
                     onClick    = { curPicker.launch("text/*") }
                 )
             }
 
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(18.dp))
 
             // ── Error banner ──────────────────────────────────────────────────
             AnimatedVisibility(
@@ -332,6 +362,7 @@ fun HomeScreen(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .padding(bottom = 12.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(NeonRed.copy(0.08f))
                         .border(1.dp, NeonRed.copy(0.4f), RoundedCornerShape(12.dp))
@@ -340,10 +371,9 @@ fun HomeScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("⚠", fontSize = 16.sp)
                         Spacer(Modifier.width(10.dp))
-                        Text(msg, style = MaterialTheme.typography.bodySmall.copy(color = NeonRed))
+                        Text(msg, style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFFFA6AF)))
                     }
                 }
-                Spacer(Modifier.height(16.dp))
             }
 
             // ── Detect Button ─────────────────────────────────────────────────
@@ -357,9 +387,7 @@ fun HomeScreen(
                 DetectButton(
                     enabled   = canDetect,
                     isLoading = isLoading,
-                    onClick   = { viewModel.runDetection(context,label = "Upload from homescreen")
-                        onNavigateToResults()
-                    }
+                    onClick   = { viewModel.runDetection(context) }
                 )
             }
 
@@ -384,6 +412,7 @@ private fun NeonUploadCard(
     fileName   : String?,
     accentColor: Color,
     stepNumber : String,
+    enabled    : Boolean,
     onClick    : () -> Unit
 ) {
     val picked = fileName != null
@@ -397,6 +426,7 @@ private fun NeonUploadCard(
     )
 
     Card(
+        enabled = enabled,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()

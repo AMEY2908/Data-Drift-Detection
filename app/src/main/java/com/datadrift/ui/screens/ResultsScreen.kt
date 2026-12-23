@@ -31,10 +31,18 @@ fun ResultsScreen(
     onNavigateToCharts: () -> Unit,
     onBack: () -> Unit
 ) {
-    val uiState = viewModel.uiState.collectAsState().value as? DriftUiState.Success ?: return
+    val uiState = viewModel.uiState.collectAsState().value as? DriftUiState.Success
+    if (uiState == null) {
+        // A restored back stack after process death has no in-memory analysis.
+        LaunchedEffect(Unit) { onBack() }
+        Box(Modifier.fillMaxSize().background(BgDeep), contentAlignment = Alignment.Center) {
+            Text("Select your CSV files again", color = TextPrimary)
+        }
+        return
+    }
     val filteredResults = viewModel.filteredResults.collectAsState().value
     val filterSeverity = viewModel.filterSeverity.collectAsState().value
-    val history = viewModel.driftHistory.collectAsState().value
+    val history = uiState.history
 
     // Generate alerts
     val alertManager = remember { AlertManager() }
@@ -42,18 +50,6 @@ fun ResultsScreen(
         alertManager.checkForAlerts(uiState.results)
     }
 
-    // Calculate statistics
-    val statistics = remember(uiState.results) {
-        uiState.results.mapNotNull { result ->
-            val values = if (result.type == "Numerical") {
-                // In a real app, you'd extract these from the data
-                emptyList<Double>()
-            } else {
-                emptyList<String>()
-            }
-            null // Simplified for demo
-        }
-    }
 
     var showHistory by remember { mutableStateOf(false) }
     var showAlerts by remember { mutableStateOf(alerts.isNotEmpty()) }
@@ -69,7 +65,7 @@ fun ResultsScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            "Drift Analysis Results",
+                            if (uiState.isSample) "Sample results" else "Drift Analysis Results",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                     },
@@ -254,7 +250,7 @@ fun ResultsScreen(
                         )
                         Spacer(Modifier.height(12.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            filteredResults.forEachIndexed { index, result ->
+                            filteredResults.forEach { result ->
                                 FeatureCard(
                                     result=result,
                                     onClick = {

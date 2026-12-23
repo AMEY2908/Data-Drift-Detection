@@ -122,6 +122,8 @@ fun DetailScreen(
                         MetricRow("Feature",       result.feature)
                         MetricRow("Type",          result.type)
                         MetricRow("PSI Score",     "%.4f".format(result.psi))
+                        MetricRow("Excluded (reference)", result.referenceExcluded.toString())
+                        MetricRow("Excluded (current)", result.currentExcluded.toString())
                         MetricRow("Severity",      result.severity)
                         MetricRow("Drift Detected", if (result.driftDetected) "Yes" else "No")
                         if (result.type == "Numerical") {
@@ -195,7 +197,7 @@ private fun MetricRow(label: String, value: String) {
         Text(label, style = MaterialTheme.typography.bodySmall.copy(color = DriftSubText))
         Text(value, style = MaterialTheme.typography.bodySmall.copy(color = DriftOnSurface, fontWeight = FontWeight.Medium))
     }
-    Divider(color = Color(0xFF1E293B), thickness = 0.5.dp)
+    HorizontalDivider(color = Color(0xFF1E293B), thickness = 0.5.dp)
 }
 
 @Composable
@@ -270,13 +272,13 @@ private fun interpretationText(result: DriftResult): String {
         }). Investigate the root cause. Consider whether model retraining or feature engineering is needed."
         "High"     -> "Severe drift detected in '${result.feature}' (PSI = ${
             "%.4f".format(result.psi)
-        }). This likely indicates a significant change in the data source. Immediate investigation and model retraining are recommended."
+        }). This likely indicates a significant change in the data source. Investigate the source and check model performance before retraining."
         else       -> ""
     }
     val ksNote = if (result.type == "Numerical" && result.ksPValue != "NA") {
         val pVal = result.ksPValue.toDoubleOrNull() ?: 1.0
         "\n\nKS Test p-value: ${result.ksPValue}. " +
-            if (pVal < 0.05) "The null hypothesis of equal distributions is rejected (p < 0.05), confirming distributional change."
+            if (pVal < 0.05) "Evidence of a distribution change at the 5% level. Ties can affect this estimate."
             else "No statistically significant distributional difference detected by the KS test."
     } else ""
     return base + ksNote

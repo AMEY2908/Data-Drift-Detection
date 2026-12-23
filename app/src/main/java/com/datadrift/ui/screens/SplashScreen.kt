@@ -172,7 +172,7 @@ fun SplashScreen(onSplashComplete: () -> Unit) {
 
         // ── Version ───────────────────────────────────────────────────────────
         Text(
-            "v1.0.0",
+            "v${com.datadrift.BuildConfig.VERSION_NAME}",
             style    = MaterialTheme.typography.labelSmall.copy(color = TextMuted),
             modifier = Modifier
                 .align(Alignment.BottomCenter)

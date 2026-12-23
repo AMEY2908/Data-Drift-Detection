@@ -43,10 +43,10 @@ fun ChartsScreen(
     onBack: () -> Unit
 ) {
     val uiState      by viewModel.uiState.collectAsState()
-    val driftHistory by viewModel.driftHistory.collectAsState()
 
     val successState = uiState as? DriftUiState.Success ?: return
 
+    val driftHistory    = successState.history
     val results         = successState.results
     val listState       = rememberLazyListState()
 

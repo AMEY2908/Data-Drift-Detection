@@ -15,6 +15,7 @@ import com.datadrift.data.model.DriftResult
 import com.datadrift.data.model.DriftSummary
 import com.datadrift.data.model.toSummary
 import com.datadrift.data.util.parseCsv
+import com.datadrift.data.util.parseCsvRows
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -57,7 +58,8 @@ sealed class DriftUiState {
         val summary : DriftSummary,
         val history : List<HistoricalDriftPoint> = emptyList(),
         val alerts: List<DriftAlert> = emptyList(),
-        val statistics: List<FeatureStatistics> = emptyList()
+        val statistics: List<FeatureStatistics> = emptyList(),
+        val isSample: Boolean = false
     )                : DriftUiState()
     data class Error(val message: String) : DriftUiState()
 }
@@ -139,11 +141,31 @@ class DriftViewModel : ViewModel() {
     // ──────────────────────────────────────────────────────────────────────────
 
     fun setReferenceUri(uri: Uri?) {
+        if (uri == null || _uiState.value is DriftUiState.Loading) return
         _referenceUri.value = uri
+        _uiState.value = DriftUiState.Idle
     }
 
     fun setCurrentUri(uri: Uri?) {
+        if (uri == null || _uiState.value is DriftUiState.Loading) return
         _currentUri.value = uri
+        _uiState.value = DriftUiState.Idle
+    }
+
+    fun swapFiles() {
+        if (_uiState.value is DriftUiState.Loading) return
+        val previous = _referenceUri.value
+        _referenceUri.value = _currentUri.value
+        _currentUri.value = previous
+        _uiState.value = DriftUiState.Idle
+    }
+
+    // Consume once so pressing Back from Results leaves the user on Home.
+    private var pendingResults = false
+    fun takeResultsNavigation(): Boolean {
+        if (!pendingResults || _uiState.value !is DriftUiState.Success) return false
+        pendingResults = false
+        return true
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -194,37 +216,67 @@ class DriftViewModel : ViewModel() {
         val refUri = _referenceUri.value ?: return
         val curUri = _currentUri.value   ?: return
 
-        viewModelScope.launch {
-            _uiState.value = DriftUiState.Loading
-            try {
-                val (results, summary, enhancedResults, statistics) = withContext(Dispatchers.IO) {
-                    val refRows = parseCsv(context, refUri)
-                    val curRows = parseCsv(context, curUri)
+        val app = context.applicationContext
+        analyze(label) {
+            fun read(uri: Uri, role: String) = try {
+                parseCsv(app, uri)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("$role CSV — ${e.message}", e)
+            }
+            read(refUri, "Reference") to read(curUri, "Current")
+        }
+    }
 
+    fun runSample(context: Context) {
+        val assets = context.applicationContext.assets
+        analyze("Sample · price shift", isSample = true) {
+            fun read(name: String) =
+                assets.open("demo/$name").bufferedReader(Charsets.UTF_8).use { parseCsvRows(it) }
+            read("reference.csv") to read("current.csv")
+        }
+    }
+
+    private fun analyze(
+        label: String,
+        isSample: Boolean = false,
+        readInputs: () -> Pair<List<Map<String, String>>, List<Map<String, String>>>
+    ) {
+        if (_uiState.value is DriftUiState.Loading) return
+        pendingResults = false
+        _uiState.value = DriftUiState.Loading
+        viewModelScope.launch {
+            try {
+                val (refRows, curRows) = withContext(Dispatchers.IO) { readInputs() }
+                val (results, summary, enhancedResults, statistics) = withContext(Dispatchers.Default) {
                     // Detect drift
                     val driftResults = detectDrift(refRows, curRows)
                     val driftSummary = driftResults.toSummary()
 
                     // Calculate statistics for each feature
                     val stats = driftResults.mapNotNull { result ->
-                        if (result.type == "Numerical") {
+                        val info = if (result.type == "Numerical") {
                             val refNum = refRows.mapNotNull { row ->
-                                row[result.feature]?.toDoubleOrNull()
+                                row[result.feature]?.toDoubleOrNull()?.takeIf { it.isFinite() }
                             }
                             StatisticsCalculator.calculateNumericalStats(refNum)
-                                ?.copy(featureName = result.feature)
                         } else {
                             val refCat = refRows.mapNotNull { row ->
                                 row[result.feature]?.takeIf { it.isNotBlank() }
                             }
                             StatisticsCalculator.calculateCategoricalStats(refCat)
-                                ?.copy(featureName = result.feature)
                         }
+                        info?.copy(
+                            featureName = result.feature,
+                            totalRecords = refRows.size,
+                            missingCount = result.referenceExcluded,
+                            missingPercent = 100.0 * result.referenceExcluded / refRows.size
+                        )
                     }
 
                     // Create enhanced results with stats and quality issues
-                    val enhanced = driftResults.mapIndexed { idx, result ->
-                        val stat = stats.getOrNull(idx)
+                    val byName = stats.associateBy { it.featureName }
+                    val enhanced = driftResults.map { result ->
+                        val stat = byName[result.feature]
                         val issues = if (stat != null) {
                             StatisticsCalculator.detectQualityIssues(stat)
                         } else {
@@ -257,20 +309,25 @@ class DriftViewModel : ViewModel() {
                 )
 
                 // Add to history (with size limit)
-                val updatedHistory = (_driftHistory.value + historyPoint).takeLast(_maxHistorySize)
-                _driftHistory.value = updatedHistory
+                val updatedHistory = if (isSample) listOf(historyPoint)
+                    else (_driftHistory.value + historyPoint).takeLast(_maxHistorySize)
+                if (!isSample) _driftHistory.value = updatedHistory
 
                 // Update UI state
+                pendingResults = true
                 _uiState.value = DriftUiState.Success(
                     results = results,
                     enhancedResults = enhancedResults,
                     summary = summary,
                     history = updatedHistory,
                     alerts = alerts,
-                    statistics = statistics
+                    statistics = statistics,
+                    isSample = isSample
                 )
 
                 _filterSeverity.value = "All"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = DriftUiState.Error(e.message ?: "Unknown error occurred")
             }
