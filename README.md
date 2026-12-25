@@ -1,61 +1,95 @@
 # DataDrift for Android
 
-Compare two CSV files on your phone to see which columns changed and by how much. DataDrift calculates the Population Stability Index (PSI) for numerical and categorical features and a two-sample Kolmogorov–Smirnov (KS) p-value for numerical features. Analysis runs on the device.
+**[v1.2.0](https://github.com/AMEY2908/Data-Drift-Detection/tree/v1.2.0) · Kotlin · Jetpack Compose · Android 8.0+**
 
-**v1.2.0** · Kotlin · Jetpack Compose · Android 8.0+
+Compare a baseline CSV with a newer snapshot to find which columns changed, how far they moved and which values drove the shift. DataDrift runs the analysis on your device.
 
-## What changed in 1.2.0
+[Try the sample](#try-the-sample) · [Read the metrics](#read-the-metrics) · [Validation](#validation) · [Build and test](#build-and-test)
 
-- **Numerical features** show Wasserstein distance (W₁) in the original units and reference/current percentiles. A uniform increase of 90 units gives W₁ = 90.
-- **Categorical features** show Jensen–Shannon divergence in bits and up to five category shares with the largest absolute change. Values range from 0 for identical distributions to 1 for disjoint distributions.
-- **Results** supports search, severity filters, per-feature details and a share sheet for feature names and scores. Only share reports with people who may see those names. The app keeps the last 50 uploads in memory for this session.
-- **Settings** saves the appearance (System, Light or Dark), PSI thresholds and in-app alert preferences. The severity labels use the thresholds in effect at the time of analysis.
-- **Real data check** on [UCI Bank Marketing](https://archive.ics.uci.edu/dataset/222/bank+marketing) compared the first 5,000 records with the last 5,000. At default thresholds, 10 features showed high drift, 2 medium and 5 none. These groups reflect the order of the source data. This example does not measure detection accuracy.
+## Try the sample
 
-## Try the built-in example
+Tap **Run sample** on the home screen. The sample runs separately from your import history. Open **price** to see why it received a High rating.
 
-Tap **Run sample** on the home screen. The example holds two columns constant across the datasets and changes the third. It runs separately from your imported data history.
-
-| Feature | Reference | Current | Expected severity |
+| Feature | Reference | Current | Expected result |
 | --- | --- | --- | --- |
-| age | 20, 25, 30, 35 | Same ages | No Drift |
-| segment | A, A, B, B | Same segments | No Drift |
-| price | 10 in every row | 100 in every row | High |
+| price | 10 in every row | 100 in every row | High drift · W₁ = 90 |
+| age | 20, 25, 30, 35 | Same ages | No drift · W₁ = 0 |
+| segment | A, A, B, B | Same proportions | No drift · JS = 0 bits |
 
-Open **price** to inspect the metrics and excluded values. **View analytics** shows how drift is distributed across features.
+To test file selection, copy [reference.csv](samples/reference.csv) and [current.csv](samples/current.csv) to your device. Comparing the reference file with itself should flag zero features.
 
 ## Compare your own data
 
-1. Choose a baseline under **Reference Dataset** and a newer snapshot under **Current Dataset**. Use **Swap files** if you selected them in reverse.
-2. Tap **Detect data drift**. If the headers differ, check the column names listed for each file. Column order can differ.
-3. Inspect flagged features and compare their distributions. A drift alert alone cannot establish a drop in model accuracy.
+1. Choose the baseline under **Reference** and the newer file under **Current**. Use **Swap files** if needed. The reference determines column types and numerical bins.
+2. Tap **Detect data drift**. If headers differ, the app lists examples of columns unique to each file.
+3. Search or filter the ranked results. Open a feature to see valid and excluded counts, numerical percentiles or the five largest changes in category share.
+4. Open **View analytics** for the severity breakdown, the ten highest PSI scores and the trend across recent runs.
 
-For a repeatable import test, copy [reference.csv](samples/reference.csv) and [current.csv](samples/current.csv) to your device. Compare the reference file with itself as a control. All three columns should show **No Drift**.
+**Settings** saves your theme (System, Light or Dark), PSI thresholds and in-app alert preferences. Threshold changes apply to future comparisons.
 
-## Input and interpretation
+**Privacy and history.** The app keeps up to 50 analysis summaries in memory for the current session. Sharing sends feature names and scores to the app you select. Check the names for sensitive information before sharing.
 
-- Use UTF-8 comma-separated files with unique, nonempty headers. Column names must match exactly after trimming. Order may differ. Quoted commas, doubled quotes and embedded newlines are supported.
-- Each file is limited to 100,000 data rows, 300,000 cells, 512 columns, 4 million decoded characters and 65,536 characters per field. Rows remain in memory. Smaller samples may be necessary on memory-constrained devices.
-- A column is numerical if at least half its nonblank reference values parse as finite numbers. Numeric identifiers may need a text prefix. Blank cells and unusable numeric values are excluded, with counts on the detail screen. An empty usable sample stops analysis. Imported numbers use a decimal point.
-- By default, PSI severity starts at 0.10 for Low, 0.20 for Medium and 0.50 for High. These are heuristics. Numerical PSI uses up to ten distinct nearest-rank reference quantile boundaries, with separate underflow and overflow bins. Categorical PSI uses the union of labels. Both apply a probability floor of 0.0001 and renormalize. Small or sparse samples can produce unstable scores.
-- The two-sample KS statistic uses sorted arrays and a tie-aware scan. The p-value uses a continuous-null exact calculation for sample size products up to 100,000 and the limiting distribution above that. Interpret cautiously with ties, highly unequal sizes or many simultaneous tests. KS does not determine PSI severity. Drift alone cannot establish model degradation.
+## Read the metrics
+
+| Metric | Applies to | How to interpret it |
+| --- | --- | --- |
+| Population Stability Index (PSI) | All columns | Drives severity. Higher scores indicate larger changes in the proportions across bins or categories. |
+| Wasserstein distance (W₁) | Numerical | Expresses how far the distribution moved in the column’s original units. |
+| Two-sample Kolmogorov–Smirnov (KS) p-value | Numerical | A small value provides evidence against a common distribution. Ties and repeated testing affect interpretation. |
+| Jensen–Shannon divergence (JS) | Categorical | Ranges from 0 bits for identical proportions to 1 bit for disjoint category sets. |
+
+Default PSI thresholds are **Low ≥ 0.10**, **Medium ≥ 0.20** and **High ≥ 0.50**. Values below 0.10 show **No Drift**. These are configurable heuristics. Small samples and rare categories can produce unstable scores. Investigate collection methods, missing values and seasonality before drawing conclusions about model performance.
+
+<details>
+<summary>Calculation details</summary>
+
+Numerical PSI uses up to ten distinct nearest-rank reference quantile boundaries with separate bins for values below and above the reference range. Categorical PSI uses the union of observed labels. Both distributions use a probability floor of 0.0001 followed by renormalization.
+
+The KS calculation advances both empirical distributions past tied observations together. For sample size products up to 100,000 it uses a continuous-null exact calculation. Larger comparisons use the limiting distribution.
+
+</details>
+
+## Validation
+
+The v1.2.0 debug build passed **33 local tests** with the optional [UCI Bank Marketing](https://doi.org/10.24432/C5K306) comparison enabled. The check used the first and last 5,000 records from `bank-full.csv` in their original order.
+
+| Comparison | High | Medium | Low | No drift |
+| --- | ---: | ---: | ---: | ---: |
+| First 5,000 vs. last 5,000 | 10 | 2 | 0 | 5 |
+| First 5,000 vs. themselves | 0 | 0 | 0 | 17 |
+
+All 17 Wasserstein or Jensen–Shannon scores agreed with independent SciPy calculations within an absolute tolerance of 1e-9. This checks numerical agreement. The dataset split has no ground-truth drift labels, so these counts cannot measure detection accuracy.
+
+[Reproduce the comparison and review benchmarks](validation/README.md)
+
+## CSV requirements
+
+- Use UTF-8, comma-separated values and unique, nonempty headers. Names must match after trimming, including capitalization. Column order may differ. Quoted commas, escaped quotes and embedded newlines are supported.
+- Each file must fit all limits at once — 100,000 rows, 300,000 cells, 512 columns, 4 million decoded characters and 65,536 characters per field. Rows stay in memory during analysis.
+- A column is numerical if at least half of its nonblank reference values parse as finite numbers. Use a decimal point and prefix numeric identifiers with text if they represent categories.
+- Blank cells and invalid numerical values are excluded. Analysis stops if a column has no usable values in either file.
 
 ## Build and test
 
-Open the repository root in Android Studio. Select JDK 21 for Gradle, install Android SDK Platform 34 and Build Tools 35.0.0, then sync the project. The wrapper uses Gradle 8.13 with Android Gradle Plugin 8.10.1. Kotlin and the Compose compiler plugin both use 2.2.21.
+Open the repository root in Android Studio. Set Gradle JDK to **21**, install Android SDK Platform **34** and Build Tools **35.0.0**, then sync. The wrapper uses Gradle 8.13 with Android Gradle Plugin 8.10.1. Kotlin and the Compose compiler plugin use 2.2.21.
 
-The v1.2.0 debug build passed 33 local tests including an optional UCI comparison covering the drift engine, CSV parsing, header checks and sample results. Run the following commands from the repository root. See the [banking validation instructions](validation/README.md) to enable the external comparison.
-
-Windows PowerShell
+**Windows PowerShell**
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
 ```
 
-macOS or Linux
+**macOS or Linux**
 
 ```sh
 bash gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-[Validation and benchmarks](validation/README.md) describe the independent Python comparison. The statistical engine and DriftResult are plain Kotlin. Android file access, the JVM CSV reader and the Compose app remain platform-specific.
+The standard run skips the banking test unless `BANK_CSV_DIR` is set. See the [validation guide](validation/README.md) for setup.
+
+## Code guide
+
+- [Drift engine](app/src/main/java/com/datadrift/data/engine/DriftEngine.kt) — plain Kotlin calculations and column comparisons.
+- [CSV reader](app/src/main/java/com/datadrift/data/util/CsvRows.kt) — parsing, input limits and header validation.
+- [DriftViewModel](app/src/main/java/com/datadrift/ui/viewmodel/DriftViewModel.kt) — background analysis, alerts and session history.
+- [Compose screens](app/src/main/java/com/datadrift/ui/screens) — import, results, charts, feature details and settings.
