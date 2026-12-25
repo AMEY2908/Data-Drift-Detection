@@ -9,5 +9,12 @@ data class DriftResult(
     val severity     : String,   // "No Drift" | "Low" | "Medium" | "High"
     val driftDetected: Boolean,
     val referenceExcluded: Int = 0,
-    val currentExcluded: Int = 0
+    val currentExcluded: Int = 0,
+    val wasserstein: Double? = null,
+    val jsBits: Double? = null,
+    val referenceCount: Int = 0,
+    val currentCount: Int = 0,
+    val comparison: List<ComparisonPoint> = emptyList()
 )
+
+data class ComparisonPoint(val label: String, val reference: Double, val current: Double)

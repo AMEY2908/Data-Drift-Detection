@@ -1,4 +1,20 @@
-# Phase 1 validation
+# Validation
+
+## DataDrift 1.2.0
+
+Download the [UCI Bank Marketing archive](https://archive.ics.uci.edu/static/public/222/bank+marketing.zip) to Downloads. Source authors S. Moro, P. Rita and P. Cortez, [DOI 10.24432/C5K306](https://doi.org/10.24432/C5K306), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The script converts bank-full.csv to comma-separated UTF-8 and selects the first and last 5,000 data rows. It writes only to the ignored build directory. Run from the project root in PowerShell with SciPy installed.
+
+```powershell
+python validation/bank.py "$HOME\Downloads\bank+marketing.zip"
+$env:BANK_CSV_DIR = (Resolve-Path build/bank).Path
+.\gradlew.bat :app:testDebugUnitTest --rerun-tasks
+python validation/check_bank.py
+Remove-Item Env:BANK_CSV_DIR
+```
+
+The 17 W₁ or JS values matched SciPy within absolute tolerance 1e-9. The categorical comparison squares SciPy’s base-2 Jensen–Shannon distance to obtain divergence. Comparing the baseline with itself flagged no columns. The data files are excluded from Git. Copy both generated files to Android to repeat the comparison manually.
+
+## Earlier validation
 
 Run from the repository root with JDK 17+, the Kotlin 1.9.22 CLI and Python 3.12 in an activated virtual environment. Python packages are only needed for reference comparisons.
 

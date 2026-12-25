@@ -1,273 +1,99 @@
 package com.datadrift.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.datadrift.data.alerts.AlertManager
-import com.datadrift.ui.components.*
-import com.datadrift.ui.theme.*
-import com.datadrift.ui.viewmodel.DriftUiState
-import com.datadrift.ui.viewmodel.DriftViewModel
+import androidx.compose.ui.unit.sp
+import com.datadrift.BuildConfig
+import com.datadrift.ui.viewmodel.*
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ResultsScreen(
-    viewModel: DriftViewModel,
-    onFeatureClick: (Int) -> Unit,
-    onNavigateToCharts: () -> Unit,
-    onBack: () -> Unit
-) {
-    val uiState = viewModel.uiState.collectAsState().value as? DriftUiState.Success
-    if (uiState == null) {
-        // A restored back stack after process death has no in-memory analysis.
-        LaunchedEffect(Unit) { onBack() }
-        Box(Modifier.fillMaxSize().background(BgDeep), contentAlignment = Alignment.Center) {
-            Text("Select your CSV files again", color = TextPrimary)
-        }
-        return
+
+@Composable internal fun report(vm:DriftViewModel, back:()->Unit):DriftUiState.Success? {
+    val state = vm.uiState.collectAsState().value as? DriftUiState.Success
+    if(state==null) LaunchedEffect(Unit) { back() }
+    return state
+}
+
+@Composable fun ResultsScreen(viewModel:DriftViewModel,onFeatureClick:(Int)->Unit,onNavigateToCharts:()->Unit,onBack:()->Unit) {
+    val state=report(viewModel,onBack) ?: return
+    var search by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("All") }
+    var history by rememberSaveable { mutableStateOf(false) }
+    val alerts by viewModel.visibleAlerts.collectAsState()
+    val context=LocalContext.current
+    val rows=state.results.withIndex().filter { (_,r) ->
+        r.feature.contains(search.trim(),ignoreCase=true) &&
+        (filter=="All" || r.severity==filter || filter=="Drifted" && r.driftDetected)
     }
-    val filteredResults = viewModel.filteredResults.collectAsState().value
-    val filterSeverity = viewModel.filterSeverity.collectAsState().value
-    val history = uiState.history
-
-    // Generate alerts
-    val alertManager = remember { AlertManager() }
-    val alerts = remember(uiState.results) {
-        alertManager.checkForAlerts(uiState.results)
-    }
-
-
-    var showHistory by remember { mutableStateOf(false) }
-    var showAlerts by remember { mutableStateOf(alerts.isNotEmpty()) }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0A0E1A), Color(0xFF0D1B2A))))
-    ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            if (uiState.isSample) "Sample results" else "Drift Analysis Results",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TextPrimary)
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        titleContentColor = DriftOnSurface,
-                        navigationIconContentColor = DriftOnSurface
-                    )
-                )
+    Page(if(state.isSample) "Sample results" else "Results",onBack,action={
+        IconButton(onClick={
+            val text=buildString {
+                appendLine("DataDrift "+BuildConfig.VERSION_NAME+if(state.isSample) " • Sample" else "")
+                appendLine("${state.summary.driftedFeatures} of ${state.results.size} features drifted")
+                state.results.forEach {
+                    appendLine(it.feature.take(120)+" • "+it.severity+" • PSI "+number(it.psi)+" • "+it.extra())
+                }
             }
-        ) { padding ->
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-
-                // ── Quick Stats Row ──────────────────────────────────────────────
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    StatCard("Total Features", uiState.summary.totalFeatures.toString(), DriftBlueLight)
-                    StatCard("Drifted", uiState.summary.driftedFeatures.toString(), SeverityMedium)
-                    StatCard("High Risk", uiState.summary.highDrift.toString(), SeverityHigh)
+            val share=android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type="text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT,text)
+            }
+            context.startActivity(android.content.Intent.createChooser(share,"Share analysis"))
+        }) { Icon(Icons.Default.Share,"Share all feature names and scores") }
+    }) {
+        item {
+            Panel {
+                Text("${state.summary.driftedFeatures} of ${state.results.size} features drifted",
+                    style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                Note("${state.summary.highDrift} high severity  ·  Ranked by PSI")
+                Button(onClick=onNavigateToCharts,modifier=Modifier.fillMaxWidth()) { Text("View analytics") }
+                if(!state.isSample) TextButton(onClick={history=!history}) {
+                    Text(if(history) "Hide history" else "Session history (${state.history.size})")
                 }
-                Spacer(Modifier.height(12.dp))
-
-                Button(
-                    onClick = {
-                        onNavigateToCharts()
-                    },
-
-                    modifier = Modifier.fillMaxWidth(),
-
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonCyan
-                    ),
-
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-
-                    Text(
-                        "Open Analytics Charts",
-
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            color = BgDeep,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
+                if(history) state.history.asReversed().forEach {
+                    Metric(it.label,"${it.summaryData.driftedFeatures} / ${it.summaryData.totalFeatures} drifted")
                 }
-
-                // ── Drift Status Banner ──────────────────────────────────────────
-                DriftBanner(uiState.summary.overallDrift)
-
-                // ── Alerts Section ───────────────────────────────────────────────
-                if (showAlerts && alerts.isNotEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = DriftCard),
-                        shape  = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(16.dp)) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "Active Alerts (${alerts.size})",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SeverityHigh
-                                    )
-                                )
-                                IconButton(
-                                    onClick = { showAlerts = false },
-                                    modifier = Modifier.size(24.dp)
-                                ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Close", tint = DriftSubText, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                alerts.take(5).forEach { alert ->
-                                    AlertCard(alert)
-                                }
-                                if (alerts.size > 5) {
-                                    Text(
-                                        "+${alerts.size - 5} more alerts",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = DriftSubText)
-                                    )
-                                }
-                            }
+            }
+        }
+        if(alerts.isNotEmpty()) item {
+            Panel {
+                Heading("Alerts (${alerts.size})")
+                alerts.take(3).forEach { alert ->
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text(alert.featureName+" · "+alert.severity, Modifier.weight(1f),color=tone(alert.severity))
+                        IconButton(onClick={viewModel.dismissAlert(alert.featureName,alert.severity)}) {
+                            Icon(Icons.Default.Close,"Dismiss "+alert.featureName)
                         }
                     }
                 }
-
-                // ── Filter Chips ─────────────────────────────────────────────────
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = DriftCard),
-                    shape  = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(
-                            "Filter by severity",
-                            style = MaterialTheme.typography.labelSmall.copy(color = DriftSubText)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        FilterChips(filterSeverity) { newFilter ->
-                            viewModel.setFilter(newFilter)
-                        }
-                    }
+            }
+        }
+        item {
+            OutlinedTextField(search,{search=it},singleLine=true,label={Text("Search features")},modifier=Modifier.fillMaxWidth())
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                listOf("All","Drifted","High","Medium","Low","No Drift").forEach { level ->
+                    FilterChip(filter==level,{filter=level},{Text(level)})
                 }
-
-                // ── History Toggle ───────────────────────────────────────────────
-                if (history.isNotEmpty()) {
-                    Button(
-                        onClick = { showHistory = !showHistory },
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .clip(RoundedCornerShape(10.dp)),
-                        colors = ButtonDefaults.buttonColors(containerColor = DriftBlueMid.copy(alpha = 0.2f))
-                    ) {
-                        Text(
-                            if (showHistory) "Hide history" else "Show history (${history.size} runs)",
-                            style = MaterialTheme.typography.labelMedium.copy(color = DriftBlueLight)
-                        )
-                    }
-                }
-
-                // ── History Timeline ─────────────────────────────────────────────
-                if (showHistory && history.isNotEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = DriftCard),
-                        shape  = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(
-                                "Analysis history",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = DriftOnSurface
-                                )
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                history.reversed().take(10).forEachIndexed { idx, point ->
-                                    HistoryTimelineItem(
-                                        point,
-                                        isLatest = idx == 0
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ── Results List ─────────────────────────────────────────────────
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = DriftCard),
-                    shape  = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(
-                            "Detailed results (${filteredResults.size})",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = DriftOnSurface
-                            )
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            filteredResults.forEach { result ->
-                                FeatureCard(
-                                    result=result,
-                                    onClick = {
-                                        val originalIndex = uiState.results.indexOf(result)
-
-                                        if (originalIndex >= 0) {
-                                            onFeatureClick(originalIndex)
-                                        }
-                                    }
-                                )
-
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(20.dp))
+            }
+        }
+        if(rows.isEmpty()) item { Note("No features match this search and filter.") }
+        items(rows,key={it.index}) { (i,r) ->
+            Panel({onFeatureClick(i)}) {
+                Heading(r.feature)
+                Metric(r.type,r.severity,tone(r.severity))
+                HorizontalDivider()
+                Note("PSI  "+number(r.psi)+"     ·     "+r.extra())
             }
         }
     }

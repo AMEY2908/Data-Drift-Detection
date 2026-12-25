@@ -10,7 +10,18 @@ data class AlertThreshold(
     val notifyOnLow: Boolean = false,
     val notifyOnMedium: Boolean = true,
     val notifyOnHigh: Boolean = true
-)
+) {
+    fun classify(row: DriftResult): DriftResult {
+        require(lowThreshold > 0 && lowThreshold < mediumThreshold && mediumThreshold < highThreshold)
+        val level = when {
+            row.psi >= highThreshold -> "High"
+            row.psi >= mediumThreshold -> "Medium"
+            row.psi >= lowThreshold -> "Low"
+            else -> "No Drift"
+        }
+        return row.copy(severity = level, driftDetected = level != "No Drift")
+    }
+}
 
 data class DriftAlert(
     val featureName: String,
@@ -54,7 +65,7 @@ class AlertManager(private var thresholds: AlertThreshold = AlertThreshold()) {
                 _alerts.add(alert)
             }
         }
-        return _alerts
+        return _alerts.toList()
     }
 
     fun getAlerts(): List<DriftAlert> = _alerts.toList()

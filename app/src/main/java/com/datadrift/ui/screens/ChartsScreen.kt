@@ -1,228 +1,91 @@
 package com.datadrift.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
-import com.datadrift.data.model.historicalTrend
-import com.datadrift.data.model.toTopDriftingFeatures
-import com.datadrift.ui.components.CategoryComparisonChart
-import com.datadrift.ui.components.DistributionComparisonChart
-import com.datadrift.ui.components.DriftTrendChart
+import com.datadrift.ui.viewmodel.*
 
-import com.datadrift.ui.components.PsiBarChart
-import com.datadrift.ui.components.SeverityPieChart
-import com.datadrift.ui.components.TopDriftingFeaturesChart
 
-import com.datadrift.ui.theme.*
-import com.datadrift.ui.viewmodel.DriftUiState
-import com.datadrift.ui.viewmodel.DriftViewModel
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ChartsScreen(
-    viewModel: DriftViewModel,
-    onBack: () -> Unit
-) {
-    val uiState      by viewModel.uiState.collectAsState()
-
-    val successState = uiState as? DriftUiState.Success ?: return
-
-    val driftHistory    = successState.history
-    val results         = successState.results
-    val listState       = rememberLazyListState()
-
-    // ── Real trend data from history ──────────────────────────────────────────
-    val trendPoints = remember(driftHistory) {
-        historicalTrend(driftHistory)
+@Composable private fun Track(label:String,value:String,fraction:Float,c:Color) {
+    Metric(label,value)
+    Box(Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(6.dp)).background(palette.surfaceVariant)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f,1f)).background(c))
     }
-
-    // ── Real top-drifting features with actual deltaPsi ───────────────────────
-    // previousPsiByFeature comes from the second-to-last run (if any)
-    val previousPsiByFeature = remember(driftHistory) {
-        if (driftHistory.size >= 2) driftHistory[driftHistory.lastIndex - 1].psiByFeature
-        else emptyMap()
-    }
-    val topDriftingFeatures = remember(results, previousPsiByFeature) {
-        results.toTopDriftingFeatures(limit = 5, previousPsiByFeature = previousPsiByFeature)
-    }
-    val hasHistory = driftHistory.size >= 2
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF0A0E1A), Color(0xFF0D1B2A))
-                )
-            )
-    ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            "Analytics Charts",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color      = TextPrimary
-                            )
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint               = TextPrimary
-                            )
+}
+@Composable fun ChartsScreen(viewModel:DriftViewModel,onBack:()->Unit) {
+    val state=report(viewModel,onBack) ?: return
+    val rows=state.results
+    val previous=state.history.dropLast(1).lastOrNull()
+    Page("Analytics",onBack) {
+        item {
+            Panel {
+                Heading("Severity mix")
+                val levels=listOf("High","Medium","Low","No Drift")
+                val shades=levels.map { tone(it) }
+                val counts=levels.map { level -> rows.count { it.severity == level } }
+                Box(Modifier.align(Alignment.CenterHorizontally).size(150.dp),contentAlignment=Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize().padding(12.dp)) {
+                        var start=-90f
+                        counts.forEachIndexed { i,count ->
+                            val angle=360f*count/rows.size
+                            if(count>0) drawArc(shades[i],start,angle,false,
+                                style=androidx.compose.ui.graphics.drawscope.Stroke(16.dp.toPx()))
+                            start+=angle
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-                )
+                    }
+                    Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                        Heading("${state.summary.driftedFeatures} / ${rows.size}")
+                        Note("Drifted")
+                    }
+                }
+                levels.forEach { level ->
+                    val count=rows.count{it.severity==level}
+                    Track(level,"$count / ${rows.size}",count.toFloat()/rows.size,tone(level))
+                }
             }
-        ) { padding ->
-
-            LazyColumn(
-                state             = listState,
-                modifier          = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-                contentPadding      = PaddingValues(bottom = 28.dp)
-            ) {
-                item { Spacer(Modifier.height(6.dp)) }
-
-                // ── Severity pie ─────────────────────────────────────────────
-                item {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter   = fadeIn(tween(500)) + slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(500))
-                    ) {
-                        Box(Modifier.graphicsLayer { alpha = 0.98f; scaleX = 0.99f; scaleY = 0.99f }) {
-                            SeverityPieChart(results)
+        }
+        item {
+            Panel {
+                Heading("PSI by feature")
+                Note("Top 10 · bars scaled to the highest score")
+                val max=rows.maxOf {it.psi}.coerceAtLeast(1e-12)
+                rows.take(10).forEach { r ->
+                    Track(r.feature,number(r.psi),(r.psi/max).toFloat(),tone(r.severity))
+                    previous?.psiByFeature?.get(r.feature)?.let { Note("Change since last run  "+number(r.psi-it)) }
+                }
+            }
+        }
+        if(!state.isSample) item {
+            Panel {
+                Heading("Drift over time")
+                Note("Share of features flagged in the last 10 uploads. Compare runs with similar inputs.")
+                val recent=state.history.takeLast(10)
+                if(recent.size>=2) {
+                    val ink=palette.primary
+                    val grid=palette.outlineVariant
+                    Canvas(Modifier.fillMaxWidth().height(108.dp).padding(6.dp)) {
+                        for(i in 0..2) drawLine(grid,Offset(0f,size.height*i/2),Offset(size.width,size.height*i/2))
+                        val points=recent.mapIndexed { i,point ->
+                            val rate=point.summaryData.driftedFeatures.toFloat()/point.summaryData.totalFeatures
+                            Offset(size.width*i/(recent.size-1),size.height*(1f-rate))
                         }
+                        points.zipWithNext().forEach { (a,b) -> drawLine(ink,a,b,2.dp.toPx()) }
+                        points.forEach { drawCircle(ink,4.dp.toPx(),it) }
                     }
                 }
-
-                // ── PSI bar chart ────────────────────────────────────────────
-                item {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter   = fadeIn(tween(700)) + slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(700))
-                    ) {
-                        Box(Modifier.graphicsLayer { alpha = 0.98f; scaleX = 0.99f; scaleY = 0.99f }) {
-                            PsiBarChart(results)
-                        }
-                    }
-                }
-
-                // ── Top drifting features (real deltaPsi) ────────────────────
-                item {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter   = fadeIn(tween(900)) + slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(900))
-                    ) {
-                        Box(Modifier.graphicsLayer { alpha = 0.98f; scaleX = 0.99f; scaleY = 0.99f }) {
-                            TopDriftingFeaturesChart(
-                                features   = topDriftingFeatures,
-                                hasHistory = hasHistory
-                            )
-                        }
-                    }
-                }
-
-                // ── Drift trend line (real history) ──────────────────────────
-                item {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter   = fadeIn(tween(1100)) + slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(1100))
-                    ) {
-                        Box(Modifier.graphicsLayer { alpha = 0.98f; scaleX = 0.99f; scaleY = 0.99f }) {
-                            DriftTrendChart(trendPoints = trendPoints)
-                        }
-                    }
-                }
-
-                // ── Distribution comparison ──────────────────────────────────
-                item {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter   = fadeIn(tween(1300)) + slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(1300))
-                    ) {
-                        Box(Modifier.graphicsLayer { alpha = 0.98f; scaleX = 0.99f; scaleY = 0.99f }) {
-                            DistributionComparisonChart(results)
-                        }
-                    }
-                }
-
-                // ── Category comparison ──────────────────────────────────────
-                item {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter   = fadeIn(tween(1500)) + slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(1500))
-                    ) {
-                        Box(Modifier.graphicsLayer { alpha = 0.98f; scaleX = 0.99f; scaleY = 0.99f }) {
-                            CategoryComparisonChart(results)
-                        }
-                    }
-                }
-
-                // ── Legend ───────────────────────────────────────────────────
-                item {
-                    AnimatedVisibility(
-                        visible = true,
-                        enter   = fadeIn(tween(1700)) + slideInVertically(initialOffsetY = { it / 4 }, animationSpec = tween(1700))
-                    ) {
-                        Box(Modifier.graphicsLayer { alpha = 0.98f; scaleX = 0.99f; scaleY = 0.99f }) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors   = CardDefaults.cardColors(containerColor = DriftCard),
-                                shape    = RoundedCornerShape(14.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        "Chart Insights",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            color      = DriftOnSurface
-                                        )
-                                    )
-                                    Text(
-                                        "• Pie chart shows drift severity distribution\n" +
-                                        "• PSI bars compare drift intensity across features\n" +
-                                        "• Top features ranked by PSI with Δ vs previous run\n" +
-                                        "• Trend line tracks drifted-feature % across runs\n" +
-                                        "• Distribution & category charts visualise feature shifts",
-                                        style = MaterialTheme.typography.bodySmall.copy(color = DriftSubText)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                recent.forEach {
+                    val f=it.summaryData.driftedFeatures.toFloat()/it.summaryData.totalFeatures
+                    Track(it.label,"${kotlin.math.round(100*f).toInt()}%",f,palette.primary)
                 }
             }
         }

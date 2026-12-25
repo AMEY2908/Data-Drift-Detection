@@ -1,7 +1,14 @@
 package com.datadrift.ui.theme
 
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -46,29 +53,46 @@ val DriftCard       = BgCard
 val DriftOnSurface  = TextPrimary
 val DriftSubText    = TextSecondary
 
-private val DarkColors = darkColorScheme(
-    primary             = NeonCyan,
-    onPrimary           = BgDeep,
-    primaryContainer    = Color(0xFF002233),
-    secondary           = NeonPurple,
-    tertiary            = NeonGreen,
-    background          = BgDeep,
-    surface             = BgDark,
-    surfaceVariant      = BgCard,
-    onBackground        = TextPrimary,
-    onSurface           = TextPrimary,
-    onSurfaceVariant    = TextSecondary,
-    outline             = BorderSubtle,
-    outlineVariant      = BorderNeon
-)
+class Appearance(val mode: String, val select: (String) -> Unit)
+val LocalAppearance = staticCompositionLocalOf<Appearance> { error("Missing appearance") }
 
 @Composable
 fun DataDriftTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = DarkColors,
-        typography  = AppTypography,
-        content     = content
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("display", 0) }
+    var mode by remember { mutableStateOf(prefs.getString("mode","System") ?: "System") }
+    val dark = if (mode == "System") isSystemInDarkTheme() else mode == "Dark"
+    val view = LocalView.current
+    SideEffect {
+        val window = (context as? android.app.Activity)?.window
+        if (window != null) WindowCompat.getInsetsController(window,view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+    val colors = if (dark) darkColorScheme(
+        background=Color(0xFF0B1220), surface=Color(0xFF152135),
+        onBackground=Color(0xFFF1F6FF), onSurface=Color(0xFFF1F6FF),
+        onSurfaceVariant=Color(0xFFB5C5DC), surfaceVariant=Color(0xFF21324B),
+        primary=Color(0xFF65E2CA), onPrimary=Color(0xFF00382F),
+        secondary=Color(0xFFBDAEFF), outlineVariant=Color(0xFF31425C)
+    ) else lightColorScheme(
+        background=Color(0xFFF3F6FA), surface=Color.White,
+        onBackground=Color(0xFF101F34), onSurface=Color(0xFF101F34),
+        onSurfaceVariant=Color(0xFF485A70), surfaceVariant=Color(0xFFE5EBF3),
+        primary=Color(0xFF006B5F), onPrimary=Color.White,
+        secondary=Color(0xFF6044B9), outlineVariant=Color(0xFFD5DFEB)
     )
+    CompositionLocalProvider(LocalAppearance provides Appearance(mode) {
+        mode = it
+        prefs.edit().putString("mode",it).apply()
+    }) {
+        MaterialTheme(colorScheme=colors, typography=Typography()) {
+            Surface(Modifier.fillMaxSize(), color=colors.background, contentColor=colors.onBackground) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding().clipToBounds()) { content() }
+            }
+        }
+    }
 }
 
 val AppTypography = Typography(

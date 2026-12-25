@@ -2,6 +2,7 @@ package com.datadrift.data.engine
 
 import com.datadrift.data.model.DriftResult
 import kotlin.math.*
+import com.datadrift.data.model.ComparisonPoint
 
 private fun sortedSample(values: List<Double>): DoubleArray {
     require(values.isNotEmpty() && values.all { it.isFinite() }) { "Expected a nonempty finite sample" }
@@ -144,6 +145,9 @@ fun detectDrift(
         val numeric = numbers.size * 2 >= ref.size
         val score: Double
         var p = "NA"
+        var distance: Double? = null
+        var divergence: Double? = null
+        val points: List<ComparisonPoint>
         var refCount = ref.size
         var curCount = cur.size
         if (numeric) {
@@ -153,13 +157,49 @@ fun detectDrift(
             val b = sortedSample(other)
             score = numericPsi(a, b, 10)
             p = ksSorted(a, b).second.toString()
+            distance = earthDistance(a,b)
+            points = listOf(10,25,50,75,90).map { percent ->
+                fun DoubleArray.quantile() = this[(percent.toLong()*size-1).div(100).toInt()]
+                ComparisonPoint("P$percent",a.quantile(),b.quantile())
+            }
             refCount = a.size
             curCount = b.size
         } else {
             score = calculatePsiCategorical(ref, cur)
+            val a = ref.groupingBy { it }.eachCount()
+            val b = cur.groupingBy { it }.eachCount()
+            val shares = (a.keys + b.keys).map {
+                ComparisonPoint(it, (a[it] ?: 0)/ref.size.toDouble(), (b[it] ?: 0)/cur.size.toDouble())
+            }
+            divergence = shares.sumOf {
+                val mid = (it.reference + it.current)/2
+                fun term(x: Double) = if (x == 0.0) 0.0 else x * log2(x/mid)
+                (term(it.reference) + term(it.current))/2
+            }.coerceIn(0.0,1.0)
+            points = shares.sortedByDescending { abs(it.current-it.reference) }.take(5)
         }
         val severity = getSeverity(score)
         DriftResult(name, if (numeric) "Numerical" else "Categorical", p, score, severity,
-            severity != "No Drift", referenceRows.size - refCount, currentRows.size - curCount)
+            severity != "No Drift", referenceRows.size - refCount, currentRows.size - curCount,
+            distance, divergence, refCount, curCount, points)
     }
+}
+
+// Integral of the absolute empirical CDF difference between successive observations.
+private fun earthDistance(a: DoubleArray, b: DoubleArray): Double {
+    var i = 0
+    var j = 0
+    var last = min(a.first(), b.first())
+    var area = 0.0
+    while (i < a.size || j < b.size) {
+        val x = min(a.getOrElse(i) { Double.POSITIVE_INFINITY }, b.getOrElse(j) { Double.POSITIVE_INFINITY })
+        val weight = abs(i.toLong()*b.size - j.toLong()*a.size).toDouble() / a.size / b.size
+        val gap = x-last
+        area += if (gap.isFinite()) weight*gap else x*weight-last*weight
+        while (i<a.size && a[i]==x) i++
+        while (j<b.size && b[j]==x) j++
+        last = x
+    }
+    require(area.isFinite()) { "Numerical distance exceeds range. Rescale this column." }
+    return area
 }

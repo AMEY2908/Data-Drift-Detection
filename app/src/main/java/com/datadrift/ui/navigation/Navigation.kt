@@ -3,6 +3,9 @@ package com.datadrift.ui.navigation
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import com.datadrift.data.alerts.AlertThreshold
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -32,6 +35,14 @@ fun AppNavigation() {
     val navController = rememberNavController()
     val viewModel: DriftViewModel = viewModel()
 
+    val prefs = LocalContext.current.getSharedPreferences("analysis",0)
+    LaunchedEffect(viewModel) {
+        viewModel.updateAlertThresholds(AlertThreshold(
+            prefs.getInt("low",10)/100.0,prefs.getInt("medium",20)/100.0,prefs.getInt("high",50)/100.0,
+            prefs.getBoolean("alerts",true),prefs.getBoolean("l",false),
+            prefs.getBoolean("m",true),prefs.getBoolean("h",true)
+        ))
+    }
     NavHost(
         navController    = navController,
         startDestination = Routes.SPLASH,
@@ -133,6 +144,13 @@ fun AppNavigation() {
                 currentThresholds = viewModel.alertThresholds.collectAsState().value,
                 onThresholdsChanged = { newThresholds ->
 
+                    with(newThresholds) {
+                        prefs.edit().putInt("low",Math.round(lowThreshold*100).toInt())
+                            .putInt("medium",Math.round(mediumThreshold*100).toInt())
+                            .putInt("high",Math.round(highThreshold*100).toInt())
+                            .putBoolean("alerts",enableNotifications).putBoolean("l",notifyOnLow)
+                            .putBoolean("m",notifyOnMedium).putBoolean("h",notifyOnHigh).apply()
+                    }
                     viewModel.updateAlertThresholds(newThresholds)
                 },
                 onBack = { navController.popBackStack() }

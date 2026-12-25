@@ -162,6 +162,7 @@ class DriftViewModel : ViewModel() {
 
     // Consume once so pressing Back from Results leaves the user on Home.
     private var pendingResults = false
+    private var runNumber = 0
     fun takeResultsNavigation(): Boolean {
         if (!pendingResults || _uiState.value !is DriftUiState.Success) return false
         pendingResults = false
@@ -249,7 +250,9 @@ class DriftViewModel : ViewModel() {
                 val (refRows, curRows) = withContext(Dispatchers.IO) { readInputs() }
                 val (results, summary, enhancedResults, statistics) = withContext(Dispatchers.Default) {
                     // Detect drift
-                    val driftResults = detectDrift(refRows, curRows)
+                    val limits = _alertThresholds.value
+                    val driftResults = detectDrift(refRows, curRows).map { limits.classify(it) }
+                        .sortedByDescending { it.psi }
                     val driftSummary = driftResults.toSummary()
 
                     // Calculate statistics for each feature
@@ -298,7 +301,7 @@ class DriftViewModel : ViewModel() {
                 clearDismissedAlerts()
 
                 // Create history point
-                val finalLabel = label.ifEmpty { "Run ${_driftHistory.value.size + 1}" }
+                val finalLabel = label.ifEmpty { "Run ${++runNumber}" }
                 val psiMap = results.associate { it.feature to it.psi }
                 val historyPoint = HistoricalDriftPoint(
                     timestamp = System.currentTimeMillis(),
@@ -339,6 +342,7 @@ class DriftViewModel : ViewModel() {
     // ──────────────────────────────────────────────────────────────────────────
 
     fun clearHistory() {
+        runNumber = 0
         _driftHistory.value = emptyList()
         _uiState.value = DriftUiState.Idle
         _activeAlerts.value = emptyList()
