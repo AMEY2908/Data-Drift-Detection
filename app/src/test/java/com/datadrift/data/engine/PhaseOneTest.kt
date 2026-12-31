@@ -81,6 +81,19 @@ class PhaseOneTest {
             invalid { csv(s) }
     }
 
+    @Test fun semicolonFilesExplainTheProblem() {
+        for (s in listOf("a;b\n1;2", "a\tb\n1\t2")) assertTrue(invalid { csv(s) }.message!!.contains("semicolons or tabs"))
+        assertEquals("1;2", csv("a,b\n1;2,3").single()["a"])
+    }
+
+    @Test fun progressCoversEachColumnAndCanStop() {
+        val rows = csv("a,b,c\n1,2,3\n2,3,4")
+        val seen = mutableListOf<Pair<Int, Int>>()
+        detectDrift(rows, rows) { i, total -> seen += i to total }
+        assertEquals(listOf(1 to 3, 2 to 3, 3 to 3), seen)
+        assertThrows(IllegalStateException::class.java) { detectDrift(rows, rows) { i, _ -> check(i < 2) } }
+    }
+
     @Test fun localeAndExclusions() {
         val old = Locale.getDefault()
         try {

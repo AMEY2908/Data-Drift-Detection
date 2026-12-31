@@ -1,5 +1,7 @@
 package com.datadrift.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -9,8 +11,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,11 +48,37 @@ internal val referenceTint @Composable get() =
 internal val currentTint @Composable get() =
     if (palette.background.luminance()<0.4f) Color(0xFFD55181) else Color(0xFFC2378F)
 
-@Composable internal fun Panel(onClick: (() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),
+@Composable internal fun Panel(onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, body: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier=modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),
         border=BorderStroke(1.dp,palette.outlineVariant)) {
         Column(Modifier.then(if(onClick!=null) Modifier.clickable(onClick=onClick) else Modifier)
             .padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=body)
+    }
+}
+
+/**
+ * Runs from 0 to 1 once, when a chart first appears. Read it only while drawing, so each frame
+ * redraws without recomposing. Android's "Remove animations" setting makes it jump to 1.
+ */
+@Composable internal fun reveal(): State<Float> {
+    var played by rememberSaveable { mutableStateOf(false) }
+    val value=remember { Animatable(if(played) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        played=true
+        value.animateTo(1f,tween(450))
+    }
+    return value.asState()
+}
+
+/** Horizontal bar with a square start and a rounded end. */
+@Composable internal fun Bar(fraction:Float,tint:Color,modifier:Modifier=Modifier) {
+    val shown=reveal()
+    Canvas(modifier.fillMaxWidth().height(12.dp)) {
+        val width=size.width*fraction.coerceIn(0f,1f)*shown.value
+        val radius=CornerRadius(minOf(4.dp.toPx(),width/2))
+        if(width>0f) drawPath(Path().apply {
+            addRoundRect(RoundRect(Rect(0f,0f,width,size.height),topRight=radius,bottomRight=radius))
+        },tint)
     }
 }
 @Composable internal fun Heading(s:String) = Text(s,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)

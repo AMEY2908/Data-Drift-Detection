@@ -7,33 +7,52 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import com.datadrift.data.alerts.AlertThreshold
 import androidx.compose.runtime.collectAsState
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.datadrift.ui.screens.ChartsScreen
+import com.datadrift.ui.screens.CompareRunsScreen
+import com.datadrift.ui.screens.HistoryScreen
 import com.datadrift.ui.screens.HomeScreen
+import com.datadrift.ui.screens.SavedRunScreen
 import com.datadrift.ui.screens.ResultsScreen
 import com.datadrift.ui.screens.DetailScreen
 import com.datadrift.ui.screens.SettingsScreen
-import com.datadrift.ui.screens.SplashScreen
 import com.datadrift.ui.viewmodel.DriftViewModel
 
 object Routes {
-    const val SPLASH  = "splash"
     const val HOME    = "home"
     const val RESULTS = "results"
     const val DETAIL  = "detail/{featureIndex}"
     const val SETTINGS = "settings"
     const val CHARTS ="charts"
+    const val HISTORY = "history"
+    const val RUN = "run/{runId}"
+    const val COMPARE = "compare/{older}/{newer}"
+    fun run(id: Long) = "run/$id"
+    fun compare(older: Long, newer: Long) = "compare/$older/$newer"
     fun detail(index: Int) = "detail/$index"
 }
 
-@OptIn(ExperimentalAnimationApi::class)
+// The old screen fades out before the new one appears, so two screens never overlap.
+private const val LEAVE = 90
+private const val ARRIVE = 210
+
+private fun arrive(direction: Int) =
+    fadeIn(tween(ARRIVE, delayMillis = LEAVE)) +
+        slideInHorizontally(tween(ARRIVE, delayMillis = LEAVE)) { direction * it / 12 }
+
 @Composable
 fun AppNavigation() {
     val navController = rememberNavController()
-    val viewModel: DriftViewModel = viewModel()
+    val viewModel: DriftViewModel = hiltViewModel()
+
+    // Quick double taps must not open a screen twice or pop past Home.
+    fun open(route: String) = navController.navigate(route) { launchSingleTop = true }
+    val back: () -> Unit = { if (navController.previousBackStackEntry != null) navController.popBackStack() }
 
     val prefs = LocalContext.current.getSharedPreferences("analysis",0)
     LaunchedEffect(viewModel) {
@@ -45,98 +64,57 @@ fun AppNavigation() {
     }
     NavHost(
         navController    = navController,
-        startDestination = Routes.SPLASH,
-        enterTransition  = { fadeIn(tween(400)) },
-        exitTransition   = { fadeOut(tween(400)) }
+        startDestination = Routes.HOME,
+        enterTransition    = { arrive(1) },
+        exitTransition     = { fadeOut(tween(LEAVE)) },
+        popEnterTransition = { arrive(-1) },
+        popExitTransition  = { fadeOut(tween(LEAVE)) }
     ) {
-
-        // ── Splash ────────────────────────────────────────────────────────────
-        composable(Routes.SPLASH) {
-            SplashScreen(
-                onSplashComplete = {
-                    navController.navigate(Routes.HOME) {
-                        popUpTo(Routes.SPLASH) { inclusive = true }
-                    }
-                }
-            )
-        }
 
         // ── Home ──────────────────────────────────────────────────────────────
         composable(
-            route          = Routes.HOME,
-            enterTransition = {
-                slideInVertically(
-                    initialOffsetY = { it / 6 },
-                    animationSpec  = tween(250)
-                ) + fadeIn(tween(250))
-            }
+            route = Routes.HOME
         ) {
             HomeScreen(
                 viewModel           = viewModel,
+                history             = hiltViewModel(),
+                onOpenHistory       = { open(Routes.HISTORY) },
+                onOpenRun           = { open(Routes.run(it)) },
                 onNavigateToResults = {
-                    navController.navigate(Routes.RESULTS)
+                    open(Routes.RESULTS)
                 },
                 onNavigateToSettings = {
-                    navController.navigate(Routes.SETTINGS)
+                    open(Routes.SETTINGS)
                 }
             )
         }
 
         // ── Results ───────────────────────────────────────────────────────────
         composable(
-            route = Routes.RESULTS,
-            enterTransition = {
-                slideInVertically(
-                    initialOffsetY = { it / 6 },
-                    animationSpec  = tween(250)
-                ) + fadeIn(tween(250))
-            },
-            exitTransition = {
-                fadeOut(tween(150))
-            },
-            popEnterTransition = {
-                fadeIn(tween(200))
-            },
-            popExitTransition = {
-                slideOutVertically(
-                    targetOffsetY = { it / 6 },
-                    animationSpec = tween(200)
-                ) + fadeOut(tween(200))
-            }
+            route = Routes.RESULTS
         ) {
             ResultsScreen(
                 viewModel = viewModel,
                 onFeatureClick = { index ->
-                    navController.navigate(Routes.detail(index)) },
+                    open(Routes.detail(index)) },
 
                 onNavigateToCharts = {
-                    navController.navigate(Routes.CHARTS)
+                    open(Routes.CHARTS)
                 },
-                onBack = { navController.popBackStack() }
+                onOpenHistory = { open(Routes.HISTORY) },
+                onBack = back
             )
         }
 
         // ── Detail ────────────────────────────────────────────────────────────
         composable(
-            route          = Routes.DETAIL,
-            enterTransition = {
-                slideInHorizontally(
-                    initialOffsetX = { it },
-                    animationSpec  = tween(400)
-                ) + fadeIn(tween(400))
-            },
-            exitTransition = {
-                slideOutHorizontally(
-                    targetOffsetX = { it },
-                    animationSpec = tween(400)
-                ) + fadeOut(tween(400))
-            }
+            route = Routes.DETAIL
         ) { backStackEntry ->
             val index = backStackEntry.arguments?.getString("featureIndex")?.toIntOrNull() ?: 0
             DetailScreen(
                 viewModel    = viewModel,
                 featureIndex = index,
-                onBack       = { navController.popBackStack() }
+                onBack       = back
             )
         }
         composable(Routes.SETTINGS) {
@@ -153,15 +131,28 @@ fun AppNavigation() {
                     }
                     viewModel.updateAlertThresholds(newThresholds)
                 },
-                onBack = { navController.popBackStack() }
+                onBack = back
             )
+        }
+        composable(Routes.HISTORY) {
+            HistoryScreen(
+                viewModel = hiltViewModel(),
+                onOpen = { open(Routes.run(it)) },
+                onCompare = { older, newer -> open(Routes.compare(older, newer)) },
+                onBack = back
+            )
+        }
+        composable(Routes.RUN, arguments = listOf(navArgument("runId") { type = NavType.LongType })) { entry ->
+            SavedRunScreen(hiltViewModel(), entry.arguments!!.getLong("runId"), onBack = back)
+        }
+        composable(Routes.COMPARE, arguments = listOf("older", "newer").map { navArgument(it) { type = NavType.LongType } }) { entry ->
+            CompareRunsScreen(hiltViewModel(), entry.arguments!!.getLong("older"), entry.arguments!!.getLong("newer"),
+                onBack = back)
         }
         composable(Routes.CHARTS) {
             ChartsScreen(
                 viewModel = viewModel,
-                onBack = {
-                    navController.popBackStack()
-                }
+                onBack = back
             )
         }
 

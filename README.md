@@ -21,13 +21,14 @@ To test file selection, copy [reference.csv](samples/reference.csv) and [current
 ## Compare your own data
 
 1. Choose the baseline under **Reference** and the newer file under **Current**. Use **Swap files** if needed. The reference determines column types and numerical bins.
-2. Tap **Detect data drift**. If headers differ, the app lists examples of columns unique to each file.
+2. Tap **Detect data drift**. You can cancel while it runs. If headers differ, the app lists examples of columns unique to each file.
 3. Search or filter the ranked results. Open a feature to see why it received its rating, with valid and excluded counts. Numerical features show a histogram, cumulative curves, box plots and percentiles. Categorical features show the share of each category. Both show which ranges or categories add most to PSI. Tap a chart for exact values.
-4. Open **View analytics** for the severity breakdown, the ten highest drift scores and the trend across recent runs.
+4. Open **View analytics** for the severity breakdown, the ten highest drift scores and the trend across saved runs with the same columns.
+5. Open **History** to search, rename, pin or delete past runs, or to compare two of them.
 
 **Settings** saves your theme (System, Light or Dark), PSI thresholds and in-app alert preferences. Threshold changes apply to future comparisons.
 
-**Privacy and history.** The app keeps up to 50 analysis summaries in memory for the current session. Sharing sends feature names and scores to the app you select. Check the names for sensitive information before sharing.
+**Privacy and history.** The app saves a summary of each comparison on your device: file names, column names, ratings, scores and reasons. CSV contents are never saved, and history is excluded from Android backups. Up to 200 unpinned runs are kept, and pinned runs stay until you delete them. Sharing sends feature names and scores to the app you select. Check the names for sensitive information before sharing.
 
 ## Read the metrics
 
@@ -68,6 +69,7 @@ All 17 Wasserstein or Jensen–Shannon scores agreed with independent SciPy calc
 
 ## CSV requirements
 
+- Files that use semicolons or tabs are rejected with an explanation.
 - Use UTF-8, comma-separated values and unique, nonempty headers. Names must match after trimming, including capitalization. Column order may differ. Quoted commas, escaped quotes and embedded newlines are supported.
 - Each file must fit all limits at once — 100,000 rows, 300,000 cells, 512 columns, 4 million decoded characters and 65,536 characters per field. Rows stay in memory during analysis.
 - A column is numerical if at least half of its nonblank reference values parse as finite numbers. Use a decimal point and prefix numeric identifiers with text if they represent categories.
@@ -89,11 +91,14 @@ Open the repository root in Android Studio. Set Gradle JDK to **21**, install An
 bash gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
+The `fast` build variant has release optimizations and the debug key. Select it under **Build Variants** in Android Studio to judge real speed on a phone.
+
 The standard run skips the banking test unless `BANK_CSV_DIR` is set. See the [validation guide](validation/README.md) for setup.
 
 ## Code guide
 
 - [Drift engine](app/src/main/java/com/datadrift/data/engine/DriftEngine.kt) — plain Kotlin calculations and column comparisons.
 - [CSV reader](app/src/main/java/com/datadrift/data/util/CsvRows.kt) — parsing, input limits and header validation.
-- [DriftViewModel](app/src/main/java/com/datadrift/ui/viewmodel/DriftViewModel.kt) — background analysis, alerts and session history.
+- [DriftViewModel](app/src/main/java/com/datadrift/ui/viewmodel/DriftViewModel.kt) — background analysis, alerts and saving runs.
+- [History](app/src/main/java/com/datadrift/data/history) — Room database, repository and run comparison, supplied by Hilt.
 - [Compose screens](app/src/main/java/com/datadrift/ui/screens) — import, results, charts, feature details and settings.

@@ -1,5 +1,6 @@
 package com.datadrift.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -25,17 +26,19 @@ import com.datadrift.ui.viewmodel.*
     return state
 }
 
-@Composable fun ResultsScreen(viewModel:DriftViewModel,onFeatureClick:(Int)->Unit,onNavigateToCharts:()->Unit,onBack:()->Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+@Composable fun ResultsScreen(viewModel:DriftViewModel,onFeatureClick:(Int)->Unit,onNavigateToCharts:()->Unit,onOpenHistory:()->Unit,onBack:()->Unit) {
     val state=report(viewModel,onBack) ?: return
     var search by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All") }
-    var history by rememberSaveable { mutableStateOf(false) }
     var allAlerts by rememberSaveable { mutableStateOf(false) }
     val alerts by viewModel.visibleAlerts.collectAsState()
     val context=LocalContext.current
-    val rows=state.results.withIndex().filter { (_,r) ->
-        r.feature.contains(search.trim(),ignoreCase=true) &&
-        (filter=="All" || r.severity==filter || filter=="Drifted" && r.driftDetected)
+    val rows=remember(state.results,search,filter) {
+        state.results.withIndex().filter { (_,r) ->
+            r.feature.contains(search.trim(),ignoreCase=true) &&
+            (filter=="All" || r.severity==filter || filter=="Drifted" && r.driftDetected)
+        }
     }
     Page(if(state.isSample) "Sample results" else "Results",onBack,action={
         IconButton(onClick={
@@ -61,16 +64,14 @@ import com.datadrift.ui.viewmodel.*
                 val skipped=state.results.count { it.severity=="Not compared" }
                 if(skipped>0) Note("Columns not compared: $skipped")
                 Button(onClick=onNavigateToCharts,modifier=Modifier.fillMaxWidth()) { Text("View analytics") }
-                if(!state.isSample) TextButton(onClick={history=!history}) {
-                    Text(if(history) "Hide history" else "Session history (${state.history.size})")
-                }
-                if(history) state.history.asReversed().forEach {
-                    Metric(it.label,"${it.summaryData.driftedFeatures} / ${it.summaryData.totalFeatures} drifted")
+                if(!state.isSample) {
+                    if(!state.saved) Note("This run could not be saved to history.")
+                    TextButton(onClick=onOpenHistory) { Text("Open history") }
                 }
             }
         }
-        if(alerts.isNotEmpty()) item {
-            Panel {
+        if(alerts.isNotEmpty()) item(key="alerts") {
+            Panel(modifier=Modifier.animateItemPlacement().animateContentSize()) {
                 Heading("Alerts (${alerts.size})")
                 (if(allAlerts) alerts else alerts.take(3)).forEach { alert ->
                     Row(verticalAlignment=Alignment.CenterVertically) {
@@ -95,7 +96,7 @@ import com.datadrift.ui.viewmodel.*
         }
         if(rows.isEmpty()) item { Note("No features match this search and filter.") }
         items(rows,key={it.index}) { (i,r) ->
-            Panel({onFeatureClick(i)}) {
+            Panel({onFeatureClick(i)},Modifier.animateItemPlacement()) {
                 Heading(r.feature)
                 Metric(r.type,r.severity,tone(r.severity))
                 HorizontalDivider()

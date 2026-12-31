@@ -139,7 +139,9 @@ private fun List<String>.numbers() = mapNotNull { it.toDoubleOrNull()?.takeIf(Do
 
 fun detectDrift(
     referenceRows: List<Map<String, String>>,
-    currentRows: List<Map<String, String>>
+    currentRows: List<Map<String, String>>,
+    /** Called before each column with its number and the total. May throw to stop the analysis. */
+    onColumn: (Int, Int) -> Unit = { _, _ -> }
 ): List<DriftResult> {
     if (referenceRows.isEmpty() || currentRows.isEmpty()) return emptyList()
     val columns = referenceRows.first().keys
@@ -162,7 +164,10 @@ fun detectDrift(
     require(referenceRows.all { it.keys == columns } && currentRows.all { it.keys == columns }) {
         "A data row has different columns from its header."
     }
-    return columns.map { compareColumn(it, referenceRows, currentRows) }
+    return columns.mapIndexed { i, name ->
+        onColumn(i + 1, columns.size)
+        compareColumn(name, referenceRows, currentRows)
+    }
 }
 
 private fun compareColumn(

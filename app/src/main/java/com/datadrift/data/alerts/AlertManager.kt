@@ -34,8 +34,6 @@ class AlertManager(private var thresholds: AlertThreshold = AlertThreshold()) {
         thresholds = new
     }
 
-    fun getThresholds(): AlertThreshold = thresholds
-
     fun checkForAlerts(results: List<DriftResult>): List<DriftAlert> {
         _alerts.clear()
 
@@ -60,12 +58,6 @@ class AlertManager(private var thresholds: AlertThreshold = AlertThreshold()) {
             }
         }
         return _alerts.toList()
-    }
-
-    fun getAlerts(): List<DriftAlert> = _alerts.toList()
-
-    fun clearAlerts() {
-        _alerts.clear()
     }
 
     private fun generateAlertMessage(result: DriftResult): String {

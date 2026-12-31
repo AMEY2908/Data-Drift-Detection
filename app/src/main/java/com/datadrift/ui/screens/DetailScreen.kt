@@ -34,6 +34,10 @@ import com.datadrift.ui.viewmodel.*
                 Note("Investigate sampling and data quality before changing your model.")
             }
         }
+        if(!state.isSample) item {
+            val points by remember(state,r.feature) { viewModel.trend(state,r.feature) }.collectAsState(initial=emptyList())
+            Panel { Trend(points) }
+        }
         r.distribution?.let { data ->
             item { HistogramChart(data) }
             item { CumulativeChart(data) }

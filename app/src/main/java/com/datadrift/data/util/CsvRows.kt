@@ -29,6 +29,10 @@ fun parseCsvRows(input: Reader): List<Map<String, String>> {
             require(fields.none { it.isBlank() } && fields.toSet().size == fields.size) {
                 "CSV headers must be unique and nonblank."
             }
+            val only = fields.singleOrNull()
+            require(only == null || !(only.contains(';') || only.contains('\t'))) {
+                "This file seems to use semicolons or tabs between columns. Save it as comma-separated CSV and try again."
+            }
             headers = fields.toList()
         } else {
             require(fields.size == headers.size) { "Wrong column count in data record ${rows.size + 1}." }

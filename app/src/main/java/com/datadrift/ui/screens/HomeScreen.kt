@@ -1,7 +1,6 @@
 package com.datadrift.ui.screens
 
 import android.net.Uri
-import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.datadrift.BuildConfig
@@ -24,26 +23,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.unit.sp
+import com.datadrift.data.util.displayName
 import com.datadrift.ui.theme.*
 import com.datadrift.ui.viewmodel.DriftUiState
 import com.datadrift.ui.viewmodel.DriftViewModel
+import com.datadrift.ui.viewmodel.HistoryViewModel
 import kotlin.math.*
 
 @Composable
 private fun selectedName(uri: Uri?): String? {
     if (uri == null) return null
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
     return key(uri) {
         val name by produceState("Selected CSV", uri) {
             value = withContext(Dispatchers.IO) {
-                try {
-                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                        val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (index >= 0 && it.moveToFirst()) it.getString(index) else null
-                    }?.takeIf { it.isNotBlank() } ?: "Selected CSV"
-                } catch (_: RuntimeException) {
-                    "Selected CSV"
-                }
+                displayName(context, uri)
             }
         }
         name
@@ -53,6 +47,9 @@ private fun selectedName(uri: Uri?): String? {
 @Composable
 fun HomeScreen(
     viewModel           : DriftViewModel,
+    history             : HistoryViewModel,
+    onOpenHistory       : () -> Unit,
+    onOpenRun           : (Long) -> Unit,
     onNavigateToResults : () -> Unit,
     onNavigateToSettings: () -> Unit = {}
 ) {
@@ -61,6 +58,8 @@ fun HomeScreen(
     val currentUri   by viewModel.currentUri.collectAsState()
     val uiState      by viewModel.uiState.collectAsState()
     val isLoading    = uiState is DriftUiState.Loading
+    val runs         by history.runs.collectAsState()
+    val lastRun      = runs?.maxWithOrNull(compareBy({ it.createdAt }, { it.id }))
 
     LaunchedEffect(uiState) {
         if (uiState is DriftUiState.Success && viewModel.takeResultsNavigation()) {
@@ -79,6 +78,7 @@ fun HomeScreen(
     val cur = selectedName(currentUri)
     Page("DataDrift",action={
         Note("v"+BuildConfig.VERSION_NAME)
+        IconButton(enabled=!isLoading,onClick=onOpenHistory) { Icon(Icons.Default.History,"History") }
         IconButton(enabled=!isLoading,onClick=onNavigateToSettings) { Icon(Icons.Default.Settings,"Settings") }
     }) {
         item {
@@ -118,13 +118,29 @@ fun HomeScreen(
                     .background(palette.errorContainer).padding(14.dp),color=palette.onErrorContainer)
                 Spacer(Modifier.height(12.dp))
             }
-            Button(enabled=ref!=null && cur!=null && !isLoading,onClick={ viewModel.runDetection(context) },
+            val loading=uiState as? DriftUiState.Loading
+            if(loading==null) Button(enabled=ref!=null && cur!=null,onClick={ viewModel.runDetection(context) },
                 modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),shape=RoundedCornerShape(16.dp)) {
-                Text(if(isLoading) "Analyzing…" else "Detect data drift")
+                Text("Detect data drift")
+            } else Panel {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text(loading.step,Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                    TextButton(onClick=viewModel::cancelAnalysis) { Text("Cancel") }
+                }
+                if(loading.progress==null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else {
+                    val shown by animateFloatAsState(loading.progress,label="progress")
+                    LinearProgressIndicator(progress={shown},modifier=Modifier.fillMaxWidth())
+                }
             }
-            if(isLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
             Spacer(Modifier.height(14.dp))
             Note("Use two UTF-8 CSVs with matching column names. Your files stay on this device.")
+        }
+        if(lastRun!=null) item {
+            Panel(if(isLoading) null else ({ onOpenRun(lastRun.id) })) {
+                Heading("Last run · "+lastRun.title)
+                RunFacts(lastRun)
+            }
         }
     }
 }

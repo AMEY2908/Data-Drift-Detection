@@ -1,5 +1,6 @@
 package com.datadrift.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -55,7 +57,7 @@ private class TableRow(val label: String, val reference: String, val current: St
 @Composable
 private fun ChartPanel(title: String, note: String, rows: List<TableRow>, chart: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Panel {
+    Panel(modifier = Modifier.animateContentSize()) {
         Heading(title)
         Note(note)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -102,12 +104,13 @@ private fun SharePlot(
     slots: Int,
     onPick: (Int) -> Unit,
     height: Dp = 190.dp,
-    draw: DrawScope.(Rect) -> Unit
+    draw: DrawScope.(Rect, Float) -> Unit
 ) {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelSmall.merge(TextStyle(color = palette.onSurfaceVariant))
     val grid = palette.outlineVariant
     val pick by rememberUpdatedState(onPick)
+    val shown = reveal()
     val yLabels = listOf(0, top / 2, top).map { it to measurer.measure("$it%", style) }
     val gutter = yLabels.maxOf { it.second.size.width } + with(LocalDensity.current) { 8.dp.toPx() }
     fun slot(x: Float, width: Int) = ((x - gutter) / (width - gutter) * slots).toInt().coerceIn(0, slots - 1)
@@ -136,7 +139,7 @@ private fun SharePlot(
                 nextFree = x + text.size.width + 6.dp.toPx()
             }
         }
-        draw(plot)
+        draw(plot, shown.value)
     }
 }
 
@@ -163,7 +166,7 @@ internal fun HistogramChart(data: Distribution) {
             "Histogram. Reference peaks at ${peak.label} with ${percent(peak.reference)}. " +
                 "Current peaks at ${peakNow.label} with ${percent(peakNow.current)}.",
             axisTop(bins.maxOf { maxOf(it.reference, it.current) }), labels, bins.size, { picked = it }
-        ) { plot ->
+        ) { plot, grown ->
             val top = axisTop(bins.maxOf { maxOf(it.reference, it.current) })
             val slot = plot.width / bins.size
             val gap = 2.dp.toPx()
@@ -172,8 +175,8 @@ internal fun HistogramChart(data: Distribution) {
             bins.forEachIndexed { i, bin ->
                 val middle = plot.left + slot * (i + 0.5f)
                 if (i == picked) drawRect(focus, Offset(middle - slot / 2, plot.top), Size(slot, plot.height))
-                column(reference, middle - gap / 2 - bar, bar, plot, 100 * bin.reference / top)
-                column(current, middle + gap / 2, bar, plot, 100 * bin.current / top)
+                column(reference, middle - gap / 2 - bar, bar, plot, grown * 100 * bin.reference / top)
+                column(current, middle + gap / 2, bar, plot, grown * 100 * bin.current / top)
             }
         }
         val bin = picked?.let(bins::getOrNull)
@@ -223,7 +226,7 @@ internal fun CumulativeChart(data: Distribution) {
             .map { TableRow("Up to ${axisNumber(it.x)}", percent(it.reference), percent(it.current)) }
     ) {
         val ends = if (span > 0) listOf(0f to data.low, 0.5f to (data.low + data.high) / 2, 1f to data.high) else listOf(0.5f to data.low)
-        SharePlot("Cumulative curves. $gapText", 100, ends.map { it.first to axisNumber(it.second) }, curve.size, { picked = it }) { plot ->
+        SharePlot("Cumulative curves. $gapText", 100, ends.map { it.first to axisNumber(it.second) }, curve.size, { picked = it }) { plot, grown ->
             fun y(share: Double) = plot.bottom - (plot.height * share).toFloat()
             if (distance > 0) {
                 val x = plot.left + plot.width * position(gap.x)
@@ -240,7 +243,10 @@ internal fun CumulativeChart(data: Distribution) {
                         lineTo(x, y(share(i)))
                     }
                 }
-                drawPath(path, color, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+                // Uncover the finished path from left to right.
+                clipRect(right = plot.left + plot.width * grown + 2.dp.toPx()) {
+                    drawPath(path, color, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+                }
             }
             line(reference) { curve[it].reference }
             line(current) { curve[it].current }
@@ -316,10 +322,7 @@ internal fun BoxChart(data: Distribution) {
 @Composable
 private fun ValueBar(fraction: Double, value: String, tint: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0.0, 1.0).toFloat()).height(12.dp)
-                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(tint))
-        }
+        Bar(fraction.toFloat(), tint, Modifier.weight(1f))
         Text(value, Modifier.widthIn(min = 52.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -363,7 +366,7 @@ internal fun PsiBreakdown(bins: List<ShareBin>, numeric: Boolean) {
         bins.forEachIndexed { i, bin ->
             // Ranges that add nothing would only push the useful rows down.
             if (bin.psi >= 0.0005) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = if (open == i) null else i }
-                .heightIn(min = 48.dp).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                .animateContentSize().heightIn(min = 48.dp).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(bin.label, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
                 ValueBar(bin.psi / top, number(bin.psi), palette.onSurfaceVariant)
                 if (open == i) Note("Reference ${percent(bin.reference)}  ·  Current ${percent(bin.current)}")
