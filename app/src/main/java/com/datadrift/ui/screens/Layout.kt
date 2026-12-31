@@ -22,17 +22,25 @@ import com.datadrift.data.model.DriftResult
 internal val palette @Composable get() = MaterialTheme.colorScheme
 internal fun number(n: Double): String = java.lang.String.format(java.util.Locale.US,
     if (kotlin.math.abs(n)>=100000 || n!=0.0 && kotlin.math.abs(n)<0.001) "%.3g" else "%.3f",n)
-internal fun DriftResult.extra() = wasserstein?.let { "W₁  "+number(it) } ?: "JS  "+number(jsBits ?: 0.0)+" bits"
+internal fun DriftResult.score() = if (issue == null) number(psi) else "—"
+internal fun DriftResult.extra() = issue ?: wasserstein?.let { "W₁  "+number(it) } ?: "JS  "+number(jsBits ?: 0.0)+" bits"
 
 @Composable internal fun tone(level: String): Color {
     val dark = palette.background.luminance()<0.4f
     return when(level) {
         "High" -> palette.error
-        "Medium" -> if (dark) Color(0xFFFFC478) else Color(0xFF924400)
-        "Low" -> palette.secondary
+        "Medium" -> if (dark) Color(0xFFFFA95C) else Color(0xFFA84300)
+        "Low" -> if (dark) Color(0xFFF0DC6A) else Color(0xFF6F5B00)
+        "Not compared" -> palette.onSurfaceVariant
         else -> palette.primary
     }
 }
+
+// File colours stay separate from severity colours and pass colour-blind checks on both surfaces.
+internal val referenceTint @Composable get() =
+    if (palette.background.luminance()<0.4f) Color(0xFF3987E5) else Color(0xFF2A78D6)
+internal val currentTint @Composable get() =
+    if (palette.background.luminance()<0.4f) Color(0xFFD55181) else Color(0xFFC2378F)
 
 @Composable internal fun Panel(onClick: (() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     Surface(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),
@@ -75,7 +83,7 @@ internal fun DriftResult.extra() = wasserstein?.let { "W₁  "+number(it) } ?: "
                 val y=size.height*(0.93f-(0.84f-0.14f*k)*kotlin.math.exp(-z*z/2))
                 if(i==0) line.moveTo(0f,y) else line.lineTo(x*size.width,y)
             }
-            val c=if(k==0) Color(0xFF75F3D4) else Color(0xFFC4ADFF)
+            val c=if(k==0) Color(0xFF5AA2F0) else Color(0xFFE56AAE)
             drawPath(line,c,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
             line.lineTo(size.width,size.height)
             line.lineTo(0f,size.height)

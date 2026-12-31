@@ -25,12 +25,14 @@ import com.datadrift.ui.viewmodel.*
 @Composable fun ChartsScreen(viewModel:DriftViewModel,onBack:()->Unit) {
     val state=report(viewModel,onBack) ?: return
     val rows=state.results
-    val previous=state.history.dropLast(1).lastOrNull()
+    // Only compare with a run of the same columns.
+    val names=rows.map { it.feature }.toSet()
+    val previous=state.history.dropLast(1).lastOrNull { it.scoreByFeature.keys==names }
     Page("Analytics",onBack) {
         item {
             Panel {
                 Heading("Severity mix")
-                val levels=listOf("High","Medium","Low","No Drift")
+                val levels=listOf("High","Medium","Low","No Drift","Not compared")
                 val shades=levels.map { tone(it) }
                 val counts=levels.map { level -> rows.count { it.severity == level } }
                 Box(Modifier.align(Alignment.CenterHorizontally).size(150.dp),contentAlignment=Alignment.Center) {
@@ -56,12 +58,16 @@ import com.datadrift.ui.viewmodel.*
         }
         item {
             Panel {
-                Heading("PSI by feature")
-                Note("Top 10 · bars scaled to the highest score")
-                val max=rows.maxOf {it.psi}.coerceAtLeast(1e-12)
-                rows.take(10).forEach { r ->
-                    Track(r.feature,number(r.psi),(r.psi/max).toFloat(),tone(r.severity))
-                    previous?.psiByFeature?.get(r.feature)?.let { Note("Change since last run  "+number(r.psi-it)) }
+                Heading("Drift score by feature")
+                Note("Top 10 · the larger PSI, from values or from missing data, after removing changes that chance explains")
+                val ranked=rows.filter { it.driftScore>0 }.sortedByDescending { it.driftScore }.take(10)
+                if(ranked.isEmpty()) Note("No feature changed more than chance explains.")
+                val max=(ranked.firstOrNull()?.driftScore ?: 0.0).coerceAtLeast(1e-12)
+                ranked.forEach { r ->
+                    Track(r.feature,number(r.driftScore),(r.driftScore/max).toFloat(),tone(r.severity))
+                    if(r.missingDrives) Note("From missing or invalid values")
+                    val change=previous?.scoreByFeature?.get(r.feature)?.let { r.driftScore-it } ?: 0.0
+                    if(kotlin.math.abs(change)>=0.0005) Note("Change since last run  "+(if(change>0) "+" else "")+number(change))
                 }
             }
         }

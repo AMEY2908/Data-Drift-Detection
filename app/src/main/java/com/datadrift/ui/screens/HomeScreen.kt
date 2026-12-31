@@ -88,8 +88,9 @@ fun HomeScreen(
                 Text("Find shifts in numerical and categorical data.",color=Color(0xFFCFDCF3),style=MaterialTheme.typography.bodyMedium)
                 Waves(Modifier.fillMaxWidth().height(76.dp).padding(vertical=6.dp))
                 Row(verticalAlignment=Alignment.CenterVertically) {
-                    Text("Reference",Modifier.weight(1f),color=Color(0xFF75F3D4),fontSize=13.sp)
-                    Text("Current",color=Color(0xFFC4ADFF),fontSize=13.sp)
+                    FileKey("Reference",Color(0xFF5AA2F0),Color(0xFFCFDCF3))
+                    Spacer(Modifier.weight(1f))
+                    FileKey("Current",Color(0xFFE56AAE),Color(0xFFCFDCF3))
                 }
             }
         }
@@ -101,14 +102,14 @@ fun HomeScreen(
                     Text("Run sample")
                 }
             }
-            FileCard("Reference",ref,"Choose baseline CSV",palette.primary,!isLoading) { refPicker.launch("*/*") }
+            FileCard("Reference",ref,"Choose baseline CSV",referenceTint,!isLoading) { refPicker.launch("*/*") }
             Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
                 TextButton(enabled=!isLoading && (ref!=null || cur!=null),onClick=viewModel::swapFiles) {
                     Icon(Icons.Default.SwapVert,null)
                     Text("Swap files")
                 }
             }
-            FileCard("Current",cur,"Choose recent CSV",palette.secondary,!isLoading) { curPicker.launch("*/*") }
+            FileCard("Current",cur,"Choose recent CSV",currentTint,!isLoading) { curPicker.launch("*/*") }
         }
         item {
             val error = uiState as? DriftUiState.Error

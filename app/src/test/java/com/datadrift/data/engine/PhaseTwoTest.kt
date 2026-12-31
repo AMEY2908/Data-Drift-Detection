@@ -28,7 +28,7 @@ class PhaseTwoTest {
         assertEquals(0.311278124459,row("a,b","a").jsBits!!,1e-10)
     }
     @Test fun customLimits() {
-        val r = row("a,b","a").copy(psi=0.2)
+        val r = row("a,b","a").copy(psi=0.2,shiftSupported=true)
         assertEquals("Low",AlertThreshold(0.2,0.3,0.4).classify(r).severity)
         assertFalse(AlertThreshold(0.3,0.4,0.5).classify(r).driftDetected)
     }

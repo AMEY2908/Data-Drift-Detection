@@ -30,6 +30,7 @@ import com.datadrift.ui.viewmodel.*
     var search by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All") }
     var history by rememberSaveable { mutableStateOf(false) }
+    var allAlerts by rememberSaveable { mutableStateOf(false) }
     val alerts by viewModel.visibleAlerts.collectAsState()
     val context=LocalContext.current
     val rows=state.results.withIndex().filter { (_,r) ->
@@ -42,7 +43,7 @@ import com.datadrift.ui.viewmodel.*
                 appendLine("DataDrift "+BuildConfig.VERSION_NAME+if(state.isSample) " • Sample" else "")
                 appendLine("${state.summary.driftedFeatures} of ${state.results.size} features drifted")
                 state.results.forEach {
-                    appendLine(it.feature.take(120)+" • "+it.severity+" • PSI "+number(it.psi)+" • "+it.extra())
+                    appendLine(it.feature.take(120)+" • "+it.severity+" • PSI "+it.score()+" • "+it.extra())
                 }
             }
             val share=android.content.Intent(android.content.Intent.ACTION_SEND).apply {
@@ -56,7 +57,9 @@ import com.datadrift.ui.viewmodel.*
             Panel {
                 Text("${state.summary.driftedFeatures} of ${state.results.size} features drifted",
                     style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                Note("${state.summary.highDrift} high severity  ·  Ranked by PSI")
+                Note("${state.summary.highDrift} high severity  ·  Drifted features first")
+                val skipped=state.results.count { it.severity=="Not compared" }
+                if(skipped>0) Note("Columns not compared: $skipped")
                 Button(onClick=onNavigateToCharts,modifier=Modifier.fillMaxWidth()) { Text("View analytics") }
                 if(!state.isSample) TextButton(onClick={history=!history}) {
                     Text(if(history) "Hide history" else "Session history (${state.history.size})")
@@ -69,7 +72,7 @@ import com.datadrift.ui.viewmodel.*
         if(alerts.isNotEmpty()) item {
             Panel {
                 Heading("Alerts (${alerts.size})")
-                alerts.take(3).forEach { alert ->
+                (if(allAlerts) alerts else alerts.take(3)).forEach { alert ->
                     Row(verticalAlignment=Alignment.CenterVertically) {
                         Text(alert.featureName+" · "+alert.severity, Modifier.weight(1f),color=tone(alert.severity))
                         IconButton(onClick={viewModel.dismissAlert(alert.featureName,alert.severity)}) {
@@ -77,12 +80,15 @@ import com.datadrift.ui.viewmodel.*
                         }
                     }
                 }
+                if(alerts.size>3) TextButton(onClick={allAlerts=!allAlerts}) {
+                    Text(if(allAlerts) "Show fewer" else "Show all ${alerts.size}")
+                }
             }
         }
         item {
             OutlinedTextField(search,{search=it},singleLine=true,label={Text("Search features")},modifier=Modifier.fillMaxWidth())
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf("All","Drifted","High","Medium","Low","No Drift").forEach { level ->
+                listOf("All","Drifted","High","Medium","Low","No Drift","Not compared").forEach { level ->
                     FilterChip(filter==level,{filter=level},{Text(level)})
                 }
             }
@@ -93,7 +99,9 @@ import com.datadrift.ui.viewmodel.*
                 Heading(r.feature)
                 Metric(r.type,r.severity,tone(r.severity))
                 HorizontalDivider()
-                Note("PSI  "+number(r.psi)+"     ·     "+r.extra())
+                Note("PSI  "+r.score()+"     ·     "+r.extra())
+                if(r.missingSupported && r.driftDetected) Note("Missing or invalid values changed.")
+                if(r.issue==null && r.lowConfidence) Note("Low confidence · fewer than 100 values")
             }
         }
     }

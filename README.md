@@ -22,8 +22,8 @@ To test file selection, copy [reference.csv](samples/reference.csv) and [current
 
 1. Choose the baseline under **Reference** and the newer file under **Current**. Use **Swap files** if needed. The reference determines column types and numerical bins.
 2. Tap **Detect data drift**. If headers differ, the app lists examples of columns unique to each file.
-3. Search or filter the ranked results. Open a feature to see valid and excluded counts, numerical percentiles or the five largest changes in category share.
-4. Open **View analytics** for the severity breakdown, the ten highest PSI scores and the trend across recent runs.
+3. Search or filter the ranked results. Open a feature to see why it received its rating, with valid and excluded counts. Numerical features show a histogram, cumulative curves, box plots and percentiles. Categorical features show the share of each category. Both show which ranges or categories add most to PSI. Tap a chart for exact values.
+4. Open **View analytics** for the severity breakdown, the ten highest drift scores and the trend across recent runs.
 
 **Settings** saves your theme (System, Light or Dark), PSI thresholds and in-app alert preferences. Threshold changes apply to future comparisons.
 
@@ -38,7 +38,11 @@ To test file selection, copy [reference.csv](samples/reference.csv) and [current
 | Two-sample Kolmogorov–Smirnov (KS) p-value | Numerical | A small value provides evidence against a common distribution. Ties and repeated testing affect interpretation. |
 | Jensen–Shannon divergence (JS) | Categorical | Ranges from 0 bits for identical proportions to 1 bit for disjoint category sets. |
 
-Default PSI thresholds are **Low ≥ 0.10**, **Medium ≥ 0.20** and **High ≥ 0.50**. Values below 0.10 show **No Drift**. These are configurable heuristics. Small samples and rare categories can produce unstable scores. Investigate collection methods, missing values and seasonality before drawing conclusions about model performance.
+Default PSI thresholds are **Low ≥ 0.10**, **Medium ≥ 0.20** and **High ≥ 0.50**. Values below 0.10 show **No Drift**. These are configurable heuristics.
+
+A PSI above a threshold counts as drift only when a permutation test shows that random splits of the same rows rarely score as high (5% level per column). Changes in the share of missing or invalid values are tested the same way. Columns with fewer than 100 usable values are marked **Low confidence** because only large changes can be detected. With many columns, expect an occasional false alarm.
+
+Investigate collection methods, missing values and seasonality before drawing conclusions about model performance.
 
 <details>
 <summary>Calculation details</summary>
@@ -67,7 +71,7 @@ All 17 Wasserstein or Jensen–Shannon scores agreed with independent SciPy calc
 - Use UTF-8, comma-separated values and unique, nonempty headers. Names must match after trimming, including capitalization. Column order may differ. Quoted commas, escaped quotes and embedded newlines are supported.
 - Each file must fit all limits at once — 100,000 rows, 300,000 cells, 512 columns, 4 million decoded characters and 65,536 characters per field. Rows stay in memory during analysis.
 - A column is numerical if at least half of its nonblank reference values parse as finite numbers. Use a decimal point and prefix numeric identifiers with text if they represent categories.
-- Blank cells and invalid numerical values are excluded. Analysis stops if a column has no usable values in either file.
+- Blank cells and invalid numerical values are excluded from the score, and a change in their share can be flagged as drift. A column that cannot be compared shows the reason, and the other columns are still analyzed.
 
 ## Build and test
 

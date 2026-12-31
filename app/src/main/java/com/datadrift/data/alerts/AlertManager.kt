@@ -13,13 +13,7 @@ data class AlertThreshold(
 ) {
     fun classify(row: DriftResult): DriftResult {
         require(lowThreshold > 0 && lowThreshold < mediumThreshold && mediumThreshold < highThreshold)
-        val level = when {
-            row.psi >= highThreshold -> "High"
-            row.psi >= mediumThreshold -> "Medium"
-            row.psi >= lowThreshold -> "Low"
-            else -> "No Drift"
-        }
-        return row.copy(severity = level, driftDetected = level != "No Drift")
+        return row.graded(lowThreshold, mediumThreshold, highThreshold)
     }
 }
 

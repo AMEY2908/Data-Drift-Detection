@@ -35,7 +35,7 @@ import java.time.format.DateTimeFormatter
 /** Time-series snapshot of drift analysis */
 data class HistoricalDriftPoint(
     val timestamp: Long,
-    val psiByFeature: Map<String, Double>,
+    val scoreByFeature: Map<String, Double>,
     val summaryData: DriftSummary,
     val label: String = "",
     val alerts: List<DriftAlert> = emptyList()
@@ -252,7 +252,12 @@ class DriftViewModel : ViewModel() {
                     // Detect drift
                     val limits = _alertThresholds.value
                     val driftResults = detectDrift(refRows, curRows).map { limits.classify(it) }
-                        .sortedByDescending { it.psi }
+                        .sortedWith(
+                            compareByDescending<DriftResult> { it.driftDetected }
+                                .thenByDescending { it.issue != null }
+                                .thenByDescending { it.driftScore }
+                                .thenByDescending { it.psi }
+                        )
                     val driftSummary = driftResults.toSummary()
 
                     // Calculate statistics for each feature
@@ -302,10 +307,10 @@ class DriftViewModel : ViewModel() {
 
                 // Create history point
                 val finalLabel = label.ifEmpty { "Run ${++runNumber}" }
-                val psiMap = results.associate { it.feature to it.psi }
+                val scores = results.associate { it.feature to it.driftScore }
                 val historyPoint = HistoricalDriftPoint(
                     timestamp = System.currentTimeMillis(),
-                    psiByFeature = psiMap,
+                    scoreByFeature = scores,
                     summaryData = summary,
                     label = finalLabel,
                     alerts = alerts

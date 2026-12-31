@@ -18,29 +18,38 @@ import com.datadrift.ui.viewmodel.*
             Panel {
                 Heading(r.feature)
                 Metric(r.type,r.severity,tone(r.severity))
-                Metric("PSI",number(r.psi))
+                Text(r.reason)
+                Metric("PSI",r.score())
+                if(r.issue!=null && r.driftDetected) Note(r.issue)
                 if(r.wasserstein!=null) {
                     Metric("Wasserstein W₁",number(r.wasserstein))
                     Metric("KS p-value",r.ksPValue.toDoubleOrNull()?.let {number(it)} ?: "—")
                     Note("W₁ measures distribution shift in the original units. Ties can affect the KS p-value.")
-                } else {
-                    Metric("Jensen–Shannon",number(r.jsBits ?: 0.0)+" bits")
+                } else if(r.jsBits!=null) {
+                    Metric("Jensen–Shannon",number(r.jsBits)+" bits")
                     Note("Zero means identical proportions. One bit means the groups share no categories.")
                 }
-                Note("PSI determines severity. Investigate sampling and data quality before changing your model.")
+                if(r.missingDrives && r.driftDetected && r.issue==null && !r.shiftSupported)
+                    Note("The PSI above covers valid values only. Chance alone could produce it, so it does not count toward the rating.")
+                Note("Investigate sampling and data quality before changing your model.")
             }
         }
-        item {
+        r.distribution?.let { data ->
+            item { HistogramChart(data) }
+            item { CumulativeChart(data) }
+            item { BoxChart(data) }
+        }
+        if(r.categories.isNotEmpty()) item { CategoryChart(r.categories) }
+        if(r.psi>0.0) item { PsiBreakdown(r.psiBins,numeric=r.wasserstein!=null) }
+        if(r.comparison.isNotEmpty()) item {
             Panel {
-                val numeric=r.wasserstein!=null
-                Heading(if(numeric) "Percentiles" else "Largest changes")
-                Note(if(numeric) "Nearest rank, from P10 to P90" else "Share of valid values · up to five categories")
+                Heading("Percentiles")
+                Note("Nearest rank, from P10 to P90")
                 r.comparison.forEach { p ->
                     HorizontalDivider()
                     Heading(p.label)
-                    fun fmt(n:Double)=if(numeric) number(n) else number(100*n)+"%"
-                    Metric("Reference",fmt(p.reference),palette.primary)
-                    Metric("Current",fmt(p.current),palette.secondary)
+                    Metric("Reference",number(p.reference))
+                    Metric("Current",number(p.current))
                 }
             }
         }
@@ -51,7 +60,12 @@ import com.datadrift.ui.viewmodel.*
                 Metric("Current valid",r.currentCount.toString())
                 Metric("Excluded (reference)",r.referenceExcluded.toString())
                 Metric("Excluded (current)",r.currentExcluded.toString())
-                if(minOf(r.referenceCount,r.currentCount)<30) Note("Small sample. Treat the scores as exploratory.")
+                if(r.referenceExcluded+r.currentExcluded>0) {
+                    Metric("Missing-value PSI",number(r.missingPsi))
+                    Note(if(r.missingSupported) "The share of missing or invalid values changed more than chance explains."
+                        else "The share of missing or invalid values shows no supported change.")
+                }
+                if(r.lowConfidence) Note("Low confidence. With fewer than 100 values, only large changes can be detected.")
                 state.enhancedResults.getOrNull(featureIndex)?.qualityIssues?.forEach { Note(it.message) }
             }
         }
