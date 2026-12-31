@@ -7,14 +7,14 @@ junitVersion = "1.1.5"
 espressoCore = "3.5.1"
 lifecycleRuntimeKtx = "2.7.0"
 activityCompose = "1.8.2"
-composeBom = "2024.02.00"
+composeBom = "2024.10.01"
 ksp = "2.2.21-2.0.4"
 hilt = "2.57.2"
 room = "2.7.2"
 robolectric = "4.14.1"
 
 [libraries]
-androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version = "2.7.7" }
+androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version = "2.8.4" }
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycleRuntimeKtx" }
 androidx-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 androidx-animation = { module = "androidx.compose.animation:animation" }

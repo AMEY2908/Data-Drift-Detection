@@ -20,7 +20,7 @@ import com.datadrift.data.history.toSavedRun
 import com.datadrift.data.model.DriftResult
 import com.datadrift.data.model.DriftSummary
 import com.datadrift.data.model.toSummary
-import com.datadrift.data.util.displayName
+import com.datadrift.data.util.describeFile
 import com.datadrift.data.util.parseCsv
 import com.datadrift.data.util.parseCsvRows
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -60,7 +60,8 @@ sealed class DriftUiState {
         /** Scores from the run before this one, by feature. */
         val previousScores: Map<String, Double> = emptyMap(),
         val isSample: Boolean = false,
-        val saved: Boolean = false
+        /** Id in history, or null for samples and runs that could not be saved. */
+        val savedId: Long? = null
     ) : DriftUiState()
     data class Error(val message: String) : DriftUiState()
 }
@@ -93,6 +94,9 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
     val visibleAlerts: StateFlow<List<DriftAlert>> = combine(activeAlerts, dismissedAlerts) { alerts, dismissed ->
         alerts.filterNot { alertKey(it.featureName, it.severity) in dismissed }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Set once the opening has started, so it plays only on a fresh start. */
+    var opened = false
 
     // ── File selection ───────────────────────────────────────────────────────
 
@@ -157,7 +161,7 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
             } catch (e: IllegalArgumentException) {
                 throw IllegalArgumentException("$role CSV — ${e.message}", e)
             }
-            Inputs(read(refUri, "Reference"), read(curUri, "Current"), displayName(app, refUri), displayName(app, curUri))
+            Inputs(read(refUri, "Reference"), read(curUri, "Current"), describeFile(app, refUri).name, describeFile(app, curUri).name)
         }
     }
 
@@ -229,7 +233,7 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
         return EnhancedDriftResult(result, statistics, statistics?.let(StatisticsCalculator::detectQualityIssues).orEmpty())
     }
 
-    /** A storage problem must not hide a finished analysis, so it only clears [DriftUiState.Success.saved]. */
+    /** A storage problem must not hide a finished analysis, so it only leaves [DriftUiState.Success.savedId] empty. */
     private suspend fun save(state: DriftUiState.Success, inputs: Inputs): DriftUiState.Success = try {
         val run = state.results.toSavedRun(inputs.referenceName, inputs.currentName, System.currentTimeMillis())
         val id = history.add(run)
@@ -238,7 +242,7 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
         state.copy(
             recentRuns = recent,
             previousScores = previous?.columns.orEmpty().associate { it.feature to it.score },
-            saved = true
+            savedId = id
         )
     } catch (e: CancellationException) {
         throw e

@@ -6,6 +6,12 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.datadrift.ui.theme.DisplayFont
 import androidx.compose.ui.graphics.*
 import com.datadrift.ui.viewmodel.*
 
@@ -16,19 +22,21 @@ import com.datadrift.ui.viewmodel.*
     Page("Feature details",onBack) {
         item {
             Panel {
-                Heading(r.feature)
-                Metric(r.type,r.severity,tone(r.severity))
-                Text(r.reason)
-                Metric("PSI",r.score())
-                if(r.issue!=null && r.driftDetected) Note(r.issue)
-                if(r.wasserstein!=null) {
-                    Metric("Wasserstein W₁",number(r.wasserstein))
-                    Metric("KS p-value",r.ksPValue.toDoubleOrNull()?.let {number(it)} ?: "—")
-                    Note("W₁ measures distribution shift in the original units. Ties can affect the KS p-value.")
-                } else if(r.jsBits!=null) {
-                    Metric("Jensen–Shannon",number(r.jsBits)+" bits")
-                    Note("Zero means identical proportions. One bit means the groups share no categories.")
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Text(r.feature,Modifier.weight(1f,fill=false).travels("name-$featureIndex"),fontFamily=DisplayFont,
+                        fontWeight=FontWeight.Bold,fontSize=26.sp,lineHeight=30.sp)
+                    Badge(r.severity,Modifier.travels("badge-$featureIndex"))
                 }
+                Text(r.reason)
+                Row(Modifier.padding(vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Tile("PSI",if(r.issue==null) brief(r.psi) else "—")
+                    r.wasserstein?.let { Tile("W₁ distance",brief(it)) }
+                    if(r.wasserstein!=null) Tile("KS p-value",r.ksPValue.toDoubleOrNull()?.let {brief(it)} ?: "—")
+                    r.jsBits?.let { Tile("JS bits",brief(it)) }
+                }
+                if(r.issue!=null && r.driftDetected) Note(r.issue)
+                if(r.wasserstein!=null) Note("W₁ measures distribution shift in the original units. Ties can affect the KS p-value.")
+                if(r.jsBits!=null) Note("JS is 0 for identical proportions and 1 when the files share no categories.")
                 if(r.missingDrives && r.driftDetected && r.issue==null && !r.shiftSupported)
                     Note("The PSI above covers valid values only. Chance alone could produce it, so it does not count toward the rating.")
                 Note("Investigate sampling and data quality before changing your model.")

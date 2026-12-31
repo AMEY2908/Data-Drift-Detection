@@ -8,7 +8,7 @@ Compare a baseline CSV with a newer snapshot to find which columns changed, how 
 
 ## Try the sample
 
-Tap **Run sample** on the home screen. The sample runs separately from your import history. Open **price** to see why it received a High rating.
+Tap **Sample** on the home screen. The sample runs separately from your import history. Open **price** to see why it received a High rating.
 
 | Feature | Reference | Current | Expected result |
 | --- | --- | --- | --- |
@@ -20,13 +20,13 @@ To test file selection, copy [reference.csv](samples/reference.csv) and [current
 
 ## Compare your own data
 
-1. Choose the baseline under **Reference** and the newer file under **Current**. Use **Swap files** if needed. The reference determines column types and numerical bins.
-2. Tap **Detect data drift**. You can cancel while it runs. If headers differ, the app lists examples of columns unique to each file.
+1. Choose the baseline under **Reference** and the newer file under **Current**. Use the swap button if needed. The reference determines column types and numerical bins.
+2. Tap **Detect drift**. You can cancel while it runs. If headers differ, the app lists examples of columns unique to each file.
 3. Search or filter the ranked results. Open a feature to see why it received its rating, with valid and excluded counts. Numerical features show a histogram, cumulative curves, box plots and percentiles. Categorical features show the share of each category. Both show which ranges or categories add most to PSI. Tap a chart for exact values.
 4. Open **View analytics** for the severity breakdown, the ten highest drift scores and the trend across saved runs with the same columns.
 5. Open **History** to search, rename, pin or delete past runs, or to compare two of them.
 
-**Settings** saves your theme (System, Light or Dark), PSI thresholds and in-app alert preferences. Threshold changes apply to future comparisons.
+**Settings** saves your theme (System, Light or Dark, shown as Vivid and Midnight), PSI thresholds and in-app alert preferences. Threshold changes apply to future comparisons.
 
 **Privacy and history.** The app saves a summary of each comparison on your device: file names, column names, ratings, scores and reasons. CSV contents are never saved, and history is excluded from Android backups. Up to 200 unpinned runs are kept, and pinned runs stay until you delete them. Sharing sends feature names and scores to the app you select. Check the names for sensitive information before sharing.
 
@@ -39,7 +39,7 @@ To test file selection, copy [reference.csv](samples/reference.csv) and [current
 | Two-sample Kolmogorov–Smirnov (KS) p-value | Numerical | A small value provides evidence against a common distribution. Ties and repeated testing affect interpretation. |
 | Jensen–Shannon divergence (JS) | Categorical | Ranges from 0 bits for identical proportions to 1 bit for disjoint category sets. |
 
-Default PSI thresholds are **Low ≥ 0.10**, **Medium ≥ 0.20** and **High ≥ 0.50**. Values below 0.10 show **No Drift**. These are configurable heuristics.
+Default PSI thresholds are **Low ≥ 0.10**, **Medium ≥ 0.20** and **High ≥ 0.50**. Values below 0.10 show **Stable**. These are configurable heuristics.
 
 A PSI above a threshold counts as drift only when a permutation test shows that random splits of the same rows rarely score as high (5% level per column). Changes in the share of missing or invalid values are tested the same way. Columns with fewer than 100 usable values are marked **Low confidence** because only large changes can be detected. With many columns, expect an occasional false alarm.
 
@@ -102,3 +102,7 @@ The standard run skips the banking test unless `BANK_CSV_DIR` is set. See the [v
 - [DriftViewModel](app/src/main/java/com/datadrift/ui/viewmodel/DriftViewModel.kt) — background analysis, alerts and saving runs.
 - [History](app/src/main/java/com/datadrift/data/history) — Room database, repository and run comparison, supplied by Hilt.
 - [Compose screens](app/src/main/java/com/datadrift/ui/screens) — import, results, charts, feature details and settings.
+
+## Credits
+
+The app includes subsets of [Manrope](https://github.com/googlefonts/manrope) and [Space Grotesk](https://github.com/floriankarsten/space-grotesk) under the SIL Open Font License. See [licenses](licenses).
