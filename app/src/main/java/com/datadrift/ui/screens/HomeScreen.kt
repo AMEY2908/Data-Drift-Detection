@@ -25,9 +25,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,7 +86,8 @@ fun HomeScreen(
     history: HistoryViewModel,
     opening: Opening,
     onOpenRun: (Long) -> Unit,
-    onOpenResults: () -> Unit
+    onOpenResults: () -> Unit,
+    onChooseColumns: () -> Unit
 ) {
     val context = LocalContext.current
     val referenceUri by viewModel.referenceUri.collectAsState()
@@ -124,9 +128,17 @@ fun HomeScreen(
             item {
                 Column(column.rises(opening, 1), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     (uiState as? DriftUiState.Error)?.let {
-                        Text(it.message, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(palette.errorContainer).padding(16.dp), color = palette.onErrorContainer)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.errorContainer).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(it.message, color = palette.onErrorContainer)
+                            val count = it.unmatched.size
+                            if (count > 0) Button(onClick = { viewModel.skipUnmatched(context) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.onErrorContainer, contentColor = palette.errorContainer)) {
+                                Text(if (count == 1) "Skip 1 column and compare" else "Skip $count columns and compare", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
+                    if (loading == null) Choices(viewModel, canChooseColumns = reference != null && current != null, onChooseColumns)
                     if (loading == null) MainButton("Detect drift", enabled = reference != null && current != null) { viewModel.runDetection(context) }
                     else Progress(loading, viewModel::cancelAnalysis)
                     if (reference == null || current == null)
@@ -149,6 +161,40 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Profile and column choices for the next comparison. */
+@Composable
+private fun Choices(viewModel: DriftViewModel, canChooseColumns: Boolean, onChooseColumns: () -> Unit) {
+    val profiles by viewModel.profiles.collectAsState()
+    val active by viewModel.profile.collectAsState()
+    val setup by viewModel.setup.collectAsState()
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Choice("Profile", active?.name ?: "Default", Icons.Outlined.Bookmark, true, Modifier.weight(1f)) { choosing = true }
+        val skipped = setup.skipped.size
+        val columns = when {
+            skipped > 0 -> "$skipped skipped"
+            setup.types.isNotEmpty() -> "Types changed"
+            else -> "All included"
+        }
+        Choice("Columns", if (canChooseColumns) columns else "Choose files first", Icons.Outlined.ViewColumn, canChooseColumns, Modifier.weight(1f), onChooseColumns)
+    }
+    if (choosing) ProfileSheet(profiles, active, viewModel::use, viewModel::saveProfile, viewModel::deleteProfile) { choosing = false }
+}
+
+@Composable
+private fun Choice(label: String, value: String, icon: ImageVector, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick, modifier, enabled, RoundedCornerShape(18.dp), palette.surface) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = if (enabled) palette.primary else palette.onSurfaceVariant)
+            Column {
+                Text(label, color = palette.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                Text(value, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                    color = if (enabled) palette.onSurface else palette.onSurfaceVariant)
             }
         }
     }

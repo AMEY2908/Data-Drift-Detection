@@ -21,7 +21,7 @@ import com.datadrift.data.alerts.AlertThreshold
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun SettingsScreen(currentThresholds:AlertThreshold,onThresholdsChanged:(AlertThreshold)->Unit) {
+@Composable fun SettingsScreen(currentThresholds:AlertThreshold,profileName:String?,onThresholdsChanged:(AlertThreshold)->Unit) {
     val appearance=LocalAppearance.current
     val saveDraft = androidx.compose.runtime.saveable.listSaver<AlertThreshold,Any>(
         save = { listOf(it.lowThreshold,it.mediumThreshold,it.highThreshold,it.enableNotifications,
@@ -46,6 +46,7 @@ import kotlin.math.roundToInt
         item {
             Panel {
                 Heading("PSI thresholds")
+                if(profileName!=null) Text("Editing the profile “$profileName”",color=palette.primary,fontWeight=FontWeight.Bold)
                 Note("Saved thresholds apply to future comparisons. Keep Low below Medium and Medium below High.")
                 Limit("Low",draft.lowThreshold) { draft=draft.copy(lowThreshold=it) }
                 Limit("Medium",draft.mediumThreshold) { draft=draft.copy(mediumThreshold=it) }

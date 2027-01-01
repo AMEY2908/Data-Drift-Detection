@@ -45,6 +45,7 @@ import androidx.navigation.navArgument
 import com.datadrift.data.alerts.AlertThreshold
 import com.datadrift.ui.screens.*
 import com.datadrift.ui.viewmodel.DriftViewModel
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -53,6 +54,7 @@ object Routes {
     const val DETAIL  = "detail/{featureIndex}"
     const val SETTINGS = "settings"
     const val CHARTS ="charts"
+    const val COLUMNS = "columns"
     const val HISTORY = "history"
     const val RUN = "run/{runId}"
     const val COMPARE = "compare/{older}/{newer}"
@@ -112,9 +114,13 @@ fun AppNavigation() {
     val opening = remember { Opening(skip = viewModel.opened) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(viewModel) {
-        viewModel.updateAlertThresholds(prefs.thresholds())
+        // After a rotation the view model already holds the current choices.
+        if (!viewModel.opened) viewModel.start(prefs.thresholds(), prefs.getLong("profile", 0))
         viewModel.opened = true
         opening.play()
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.profile.drop(1).collect { prefs.edit().putLong("profile", it?.id ?: 0).apply() }
     }
 
     // Quick double taps must not open a screen twice or pop past Home.
@@ -144,7 +150,7 @@ fun AppNavigation() {
                 ) {
                     screen(Routes.HOME) {
                         HomeScreen(viewModel, hiltViewModel(), opening,
-                            onOpenRun = { open(Routes.run(it)) }, onOpenResults = { open(Routes.RESULTS) })
+                            onOpenRun = { open(Routes.run(it)) }, onOpenResults = { open(Routes.RESULTS) }, onChooseColumns = { open(Routes.COLUMNS) })
                     }
                     screen(Routes.RESULTS) {
                         ResultsScreen(viewModel, onFeatureClick = { open(Routes.detail(it)) },
@@ -153,6 +159,7 @@ fun AppNavigation() {
                     screen(Routes.DETAIL) { entry ->
                         DetailScreen(viewModel, entry.arguments?.getString("featureIndex")?.toIntOrNull() ?: 0, onBack = back)
                     }
+                    screen(Routes.COLUMNS) { ColumnsScreen(viewModel, onBack = back) }
                     screen(Routes.CHARTS) { ChartsScreen(viewModel, onBack = back) }
                     screen(Routes.HISTORY) {
                         HistoryScreen(hiltViewModel(), onOpen = { open(Routes.run(it)) },
@@ -165,10 +172,8 @@ fun AppNavigation() {
                         CompareRunsScreen(hiltViewModel(), entry.arguments!!.getLong("older"), entry.arguments!!.getLong("newer"), onBack = back)
                     }
                     screen(Routes.SETTINGS) {
-                        SettingsScreen(viewModel.alertThresholds.collectAsState().value, onThresholdsChanged = {
-                            prefs.save(it)
-                            viewModel.updateAlertThresholds(it)
-                        })
+                        SettingsScreen(viewModel.alertThresholds.collectAsState().value, viewModel.profile.collectAsState().value?.name,
+                            onThresholdsChanged = { prefs.save(viewModel.changeThresholds(it)) })
                     }
                 }
             }

@@ -5,14 +5,21 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.datadrift.BuildConfig
 import com.datadrift.data.alerts.AlertManager
 import com.datadrift.data.alerts.AlertThreshold
 import com.datadrift.data.alerts.DriftAlert
 import com.datadrift.data.analysis.DataQualityIssue
 import com.datadrift.data.analysis.FeatureStatistics
 import com.datadrift.data.analysis.StatisticsCalculator
+import com.datadrift.data.engine.ColumnInfo
+import com.datadrift.data.engine.ColumnSetup
+import com.datadrift.data.engine.HeaderMismatch
+import com.datadrift.data.engine.describeColumns
 import com.datadrift.data.engine.detectDrift
 import com.datadrift.data.history.HistoryRepository
+import com.datadrift.data.history.Profile
+import com.datadrift.data.history.ProfileDao
 import com.datadrift.data.history.SavedRun
 import com.datadrift.data.history.TrendPoint
 import com.datadrift.data.history.columnsKey
@@ -20,6 +27,7 @@ import com.datadrift.data.history.toSavedRun
 import com.datadrift.data.model.DriftResult
 import com.datadrift.data.model.DriftSummary
 import com.datadrift.data.model.toSummary
+import com.datadrift.data.report.Report
 import com.datadrift.data.util.describeFile
 import com.datadrift.data.util.parseCsv
 import com.datadrift.data.util.parseCsvRows
@@ -61,9 +69,18 @@ sealed class DriftUiState {
         val previousScores: Map<String, Double> = emptyMap(),
         val isSample: Boolean = false,
         /** Id in history, or null for samples and runs that could not be saved. */
-        val savedId: Long? = null
+        val savedId: Long? = null,
+        val report: Report
     ) : DriftUiState()
-    data class Error(val message: String) : DriftUiState()
+    /** [unmatched] lists columns that can be skipped to fix the error. */
+    data class Error(val message: String, val unmatched: Set<String> = emptySet()) : DriftUiState()
+}
+
+/** Columns of the two chosen files, for the column picker. */
+sealed interface ColumnsState {
+    data object Loading : ColumnsState
+    data class Ready(val columns: List<ColumnInfo>) : ColumnsState
+    data class Error(val message: String) : ColumnsState
 }
 
 /** Parsed input for one comparison. */
@@ -75,7 +92,10 @@ private class Inputs(
 )
 
 @HiltViewModel
-class DriftViewModel @Inject constructor(private val history: HistoryRepository) : ViewModel() {
+class DriftViewModel @Inject constructor(
+    private val history: HistoryRepository,
+    private val profileDao: ProfileDao
+) : ViewModel() {
 
     private val _referenceUri = MutableStateFlow<Uri?>(null)
     private val _currentUri = MutableStateFlow<Uri?>(null)
@@ -147,6 +167,99 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
         dismissedAlerts.value = emptySet()
     }
 
+    // ── Profiles and columns ─────────────────────────────────────────────────
+
+    /** Thresholds from Settings, used when no profile is chosen. */
+    private var defaults = AlertThreshold()
+    private val _profile = MutableStateFlow<Profile?>(null)
+    private val _setup = MutableStateFlow(ColumnSetup())
+    private val _columns = MutableStateFlow<ColumnsState>(ColumnsState.Loading)
+    private var columnsJob: Job? = null
+
+    val profiles: StateFlow<List<Profile>> =
+        profileDao.all().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val profile: StateFlow<Profile?> = _profile.asStateFlow()
+    val setup: StateFlow<ColumnSetup> = _setup.asStateFlow()
+    val columns: StateFlow<ColumnsState> = _columns.asStateFlow()
+
+    fun start(thresholds: AlertThreshold, profileId: Long) {
+        defaults = thresholds
+        updateAlertThresholds(thresholds)
+        viewModelScope.launch { profileDao.find(profileId)?.let(::use) }
+    }
+
+    /** Null returns to the thresholds in Settings with every column included. */
+    fun use(profile: Profile?) {
+        if (_uiState.value is DriftUiState.Loading) return
+        clearError()
+        _profile.value = profile
+        _setup.value = profile?.setup ?: ColumnSetup()
+        updateAlertThresholds(if (profile == null) defaults else
+            defaults.copy(lowThreshold = profile.low, mediumThreshold = profile.medium, highThreshold = profile.high))
+    }
+
+    /** Changes the chosen profile, or the defaults when there is none. Alert switches are always shared. */
+    fun changeThresholds(new: AlertThreshold): AlertThreshold {
+        val active = _profile.value
+        defaults = if (active == null) new else new.copy(
+            lowThreshold = defaults.lowThreshold, mediumThreshold = defaults.mediumThreshold, highThreshold = defaults.highThreshold)
+        updateAlertThresholds(new)
+        if (active != null) store(active.copy(low = new.lowThreshold, medium = new.mediumThreshold, high = new.highThreshold))
+        return defaults
+    }
+
+    /** An earlier error may no longer apply once the choices change. */
+    private fun clearError() {
+        if (_uiState.value is DriftUiState.Error) _uiState.value = DriftUiState.Idle
+    }
+
+    fun changeSetup(new: ColumnSetup) {
+        clearError()
+        _setup.value = new
+        _profile.value?.let { store(it.copy(setup = new)) }
+    }
+
+    private fun store(profile: Profile) {
+        _profile.value = profile
+        viewModelScope.launch { profileDao.update(profile) }
+    }
+
+    /** Saves the current thresholds and column choices under a new name and switches to it. */
+    fun saveProfile(name: String) {
+        val limits = _alertThresholds.value
+        val draft = Profile(name = name.trim().take(Profile.MAX_NAME), low = limits.lowThreshold, medium = limits.mediumThreshold,
+            high = limits.highThreshold, setup = _setup.value)
+        viewModelScope.launch { _profile.value = draft.copy(id = profileDao.add(draft)) }
+    }
+
+    fun deleteProfile(profile: Profile) {
+        if (_profile.value?.id == profile.id) use(null)
+        viewModelScope.launch { profileDao.delete(profile.id) }
+    }
+
+    fun loadColumns(context: Context) {
+        val refUri = _referenceUri.value ?: return
+        val curUri = _currentUri.value ?: return
+        val app = context.applicationContext
+        columnsJob?.cancel()
+        _columns.value = ColumnsState.Loading
+        columnsJob = viewModelScope.launch {
+            _columns.value = try {
+                ColumnsState.Ready(withContext(Dispatchers.IO) { describeColumns(read(app, refUri, "Reference"), read(app, curUri, "Current")) })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ColumnsState.Error(e.message ?: "The files could not be read.")
+            }
+        }
+    }
+
+    private fun read(app: Context, uri: Uri, role: String) = try {
+        parseCsv(app, uri)
+    } catch (e: IllegalArgumentException) {
+        throw IllegalArgumentException("$role CSV — ${e.message}", e)
+    }
+
     // ── Analysis ─────────────────────────────────────────────────────────────
 
     private var job: Job? = null
@@ -156,12 +269,7 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
         val curUri = _currentUri.value ?: return
         val app = context.applicationContext
         analyze(isSample = false) {
-            fun read(uri: Uri, role: String) = try {
-                parseCsv(app, uri)
-            } catch (e: IllegalArgumentException) {
-                throw IllegalArgumentException("$role CSV — ${e.message}", e)
-            }
-            Inputs(read(refUri, "Reference"), read(curUri, "Current"), describeFile(app, refUri).name, describeFile(app, curUri).name)
+            Inputs(read(app, refUri, "Reference"), read(app, curUri, "Current"), describeFile(app, refUri).name, describeFile(app, curUri).name)
         }
     }
 
@@ -182,8 +290,10 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
             try {
                 val inputs = withContext(Dispatchers.IO) { readInputs() }
                 val limits = _alertThresholds.value
+                // The bundled sample has its own columns, so personal choices do not apply.
+                val choices = if (isSample) ColumnSetup() else _setup.value
                 val enhanced = withContext(Dispatchers.Default) {
-                    detectDrift(inputs.reference, inputs.current) { column, total ->
+                    detectDrift(inputs.reference, inputs.current, choices) { column, total ->
                         ensureActive()
                         _uiState.update {
                             // A cancelled run must not bring the progress bar back.
@@ -200,16 +310,27 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
                 }
                 val results = enhanced.map { it.result }
                 showAlerts(results)
-                val success = DriftUiState.Success(results, enhanced, results.toSummary(), isSample = isSample)
+                val report = Report(results, inputs.referenceName, inputs.currentName, System.currentTimeMillis(), BuildConfig.VERSION_NAME, isSample)
+                val success = DriftUiState.Success(results, enhanced, results.toSummary(), isSample = isSample, report = report)
                 val complete = if (isSample) success else save(success, inputs)
                 pendingResults = true
                 _uiState.value = complete
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.value = DriftUiState.Error(e.message ?: "Unknown error occurred")
+                // Skipping only helps when some columns are left to compare.
+                val fixable = (e as? HeaderMismatch)?.takeIf { it.shared > 0 }?.unmatched.orEmpty()
+                _uiState.value = DriftUiState.Error(e.message ?: "Unknown error occurred", fixable)
             }
         }
+    }
+
+    /** Leaves out the columns that exist in only one file, then compares the rest. */
+    fun skipUnmatched(context: Context) {
+        val unmatched = (_uiState.value as? DriftUiState.Error)?.unmatched.orEmpty()
+        if (unmatched.isEmpty()) return
+        changeSetup(_setup.value.let { it.copy(skipped = it.skipped + unmatched) })
+        runDetection(context)
     }
 
     fun cancelAnalysis() {
@@ -235,7 +356,7 @@ class DriftViewModel @Inject constructor(private val history: HistoryRepository)
 
     /** A storage problem must not hide a finished analysis, so it only leaves [DriftUiState.Success.savedId] empty. */
     private suspend fun save(state: DriftUiState.Success, inputs: Inputs): DriftUiState.Success = try {
-        val run = state.results.toSavedRun(inputs.referenceName, inputs.currentName, System.currentTimeMillis())
+        val run = state.results.toSavedRun(inputs.referenceName, inputs.currentName, state.report.createdAt)
         val id = history.add(run)
         val recent = history.recent(run.run.columnsKey)
         val previous = recent.lastOrNull { it.id != id }?.let { history.find(it.id) }

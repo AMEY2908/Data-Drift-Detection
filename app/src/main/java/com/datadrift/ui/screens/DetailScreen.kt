@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.datadrift.data.engine.headline
 import com.datadrift.ui.theme.DisplayFont
 import androidx.compose.ui.graphics.*
 import com.datadrift.ui.viewmodel.*
@@ -27,7 +28,8 @@ import com.datadrift.ui.viewmodel.*
                         fontWeight=FontWeight.Bold,fontSize=26.sp,lineHeight=30.sp)
                     Badge(r.severity,Modifier.travels("badge-$featureIndex"))
                 }
-                Text(r.reason)
+                Text(r.headline(),fontWeight=FontWeight.SemiBold)
+                Note(r.reason)
                 Row(Modifier.padding(vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Tile("PSI",if(r.issue==null) brief(r.psi) else "—")
                     r.wasserstein?.let { Tile("W₁ distance",brief(it)) }

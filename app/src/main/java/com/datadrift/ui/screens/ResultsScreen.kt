@@ -1,7 +1,5 @@
 package com.datadrift.ui.screens
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +21,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
@@ -32,29 +29,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.datadrift.BuildConfig
 import com.datadrift.data.alerts.DriftAlert
+import com.datadrift.data.engine.headline
 import com.datadrift.data.model.DriftResult
 import com.datadrift.ui.theme.DisplayFont
 import com.datadrift.ui.viewmodel.DriftUiState
 import com.datadrift.ui.viewmodel.DriftViewModel
+import kotlinx.coroutines.launch
 
 @Composable internal fun report(vm: DriftViewModel, back: () -> Unit): DriftUiState.Success? {
     val state = vm.uiState.collectAsState().value as? DriftUiState.Success
     if (state == null) LaunchedEffect(Unit) { back() }
     return state
-}
-
-private fun share(context: Context, state: DriftUiState.Success) {
-    val text = buildString {
-        appendLine("DataDrift " + BuildConfig.VERSION_NAME + if (state.isSample) " • Sample" else "")
-        appendLine("${state.summary.driftedFeatures} of ${state.results.size} features drifted")
-        state.results.forEach {
-            appendLine(it.feature.take(120) + " • " + levelName(it.severity) + " • PSI " + it.score() + " • " + it.extra())
-        }
-    }
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    context.startActivity(Intent.createChooser(send, "Share analysis"))
 }
 
 @Composable
@@ -63,15 +49,18 @@ fun ResultsScreen(viewModel: DriftViewModel, onFeatureClick: (Int) -> Unit, onNa
     var search by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All") }
     val alerts by viewModel.visibleAlerts.collectAsState()
-    val context = LocalContext.current
+    var sharing by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val counts = remember(state.results) { state.results.groupingBy { it.severity }.eachCount() }
     val rows = remember(state.results, search, filter) {
         state.results.withIndex().filter { (_, r) ->
             r.feature.contains(search.trim(), ignoreCase = true) && (filter == "All" || r.severity == filter)
         }
     }
+    Box(Modifier.fillMaxSize()) {
     Page(if (state.isSample) "Sample results" else "Results", onBack, action = {
-        IconButton(onClick = { share(context, state) }) { Icon(Icons.Default.Share, "Share all feature names and scores") }
+        IconButton(onClick = { sharing = true }) { Icon(Icons.Default.Share, "Share or save a report") }
     }) {
         item(key = "summary") {
             Panel {
@@ -82,6 +71,7 @@ fun ResultsScreen(viewModel: DriftViewModel, onFeatureClick: (Int) -> Unit, onNa
                 }
             }
         }
+        item(key = "changes") { Changes(state.results.filter { it.driftDetected }) }
         if (alerts.isNotEmpty()) item(key = "alerts") {
             Alerts(alerts, Modifier.animateItem()) { viewModel.dismissAlert(it.featureName, it.severity) }
         }
@@ -92,6 +82,26 @@ fun ResultsScreen(viewModel: DriftViewModel, onFeatureClick: (Int) -> Unit, onNa
         items(rows.withIndex().toList(), key = { it.value.index }) { (place, row) ->
             FeatureRow(row.index, row.value, Modifier.animateItem().enter(place)) { onFeatureClick(row.index) }
         }
+    }
+    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBarSpace.current))
+    }
+    if (sharing) ReportSheet(state.report, onMessage = { scope.launch { snackbar.showSnackbar(it) } }, onClose = { sharing = false })
+}
+
+/** The biggest changes in plain words. */
+@Composable
+private fun Changes(drifted: List<DriftResult>) {
+    var all by rememberSaveable { mutableStateOf(false) }
+    Panel(modifier = Modifier.animateContentSize()) {
+        Heading("What changed")
+        if (drifted.isEmpty()) Note("No column changed more than chance explains.")
+        (if (all) drifted else drifted.take(3)).forEach { result ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.padding(top = 7.dp).size(8.dp).clip(CircleShape).background(fill(result.severity)))
+                Text(result.headline(), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (drifted.size > 3) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${drifted.size}") }
     }
 }
 

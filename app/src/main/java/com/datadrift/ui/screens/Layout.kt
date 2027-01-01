@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.datadrift.data.history.SavedRun
 import com.datadrift.data.model.DriftResult
+import com.datadrift.data.report.severityName
 import com.datadrift.ui.theme.DisplayFont
 import kotlin.math.roundToInt
 
@@ -76,7 +77,7 @@ internal fun DriftResult.extra() = issue ?: wasserstein?.let { "W₁  " + number
 // ── Severity and file colours ────────────────────────────────────────────────
 
 internal val levels = listOf("High", "Medium", "Low", "No Drift", "Not compared")
-internal fun levelName(level: String) = if (level == "No Drift") "Stable" else level
+internal fun levelName(level: String) = severityName(level)
 
 /** Severity colour that is readable as text on a card. */
 @Composable internal fun tone(level: String): Color = when (level) {
