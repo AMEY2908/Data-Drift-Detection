@@ -1,8 +1,7 @@
 package com.datadrift.ui.screens
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -28,13 +27,11 @@ internal fun dateTime(millis: Long): String = DateTimeFormatter
     .ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
     .format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HistoryScreen(
     viewModel: HistoryViewModel,
     onOpen: (Long) -> Unit,
-    onCompare: (Long, Long) -> Unit,
-    onBack: () -> Unit
+    onCompare: (Long, Long) -> Unit
 ) {
     val runs by viewModel.runs.collectAsState()
     var search by rememberSaveable { mutableStateOf("") }
@@ -60,7 +57,7 @@ fun HistoryScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        Page("History", onBack, action = {
+        Page("History", action = {
             if (all.isNotEmpty()) IconButton(onClick = { clearing = true }) { Icon(Icons.Default.DeleteSweep, "Delete all runs") }
         }) {
             if (runs != null && all.isEmpty()) item {
@@ -70,8 +67,7 @@ fun HistoryScreen(
                 }
             }
             if (all.isNotEmpty()) item {
-                OutlinedTextField(search, { search = it }, singleLine = true, label = { Text("Search name or file") },
-                    modifier = Modifier.fillMaxWidth())
+                SearchField(search, { search = it }, "Search name or file")
                 if (all.size >= 2) {
                     Spacer(Modifier.height(8.dp))
                     if (!selecting) OutlinedButton(onClick = { selecting = true }, modifier = Modifier.fillMaxWidth()) {
@@ -91,10 +87,10 @@ fun HistoryScreen(
                 }
             }
             if (all.isNotEmpty() && shown.isEmpty()) item { Note("No runs match this search.") }
-            items(shown, key = { it.id }) { run ->
+            itemsIndexed(shown, key = { _, run -> run.id }) { place, run ->
                 val isPicked = run.id in selected
                 RunCard(
-                    run, selecting, isPicked, Modifier.animateItemPlacement(),
+                    run, selecting, isPicked, Modifier.animateItem().enter(place),
                     onClick = {
                         if (!selecting) onOpen(run.id)
                         else if (isPicked) picked = selected - run.id
@@ -106,7 +102,7 @@ fun HistoryScreen(
                 )
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBarSpace.current))
     }
 
     all.firstOrNull { it.id == renaming }?.let { run ->
@@ -133,15 +129,22 @@ private fun RunCard(
     onDelete: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    Panel(onClick, modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selecting) Checkbox(picked, onCheckedChange = null,
-                Modifier.padding(end = 12.dp).semantics { contentDescription = "Select ${run.title}" })
-            if (run.pinned) Icon(Icons.Default.PushPin, "Pinned", Modifier.padding(end = 6.dp).size(18.dp), tint = palette.primary)
-            Text(run.title, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium)
+    Panel(onClick, modifier, padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (selecting) Checkbox(picked, onCheckedChange = null, Modifier.semantics { contentDescription = "Select ${run.title}" })
+            RunRing(run)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (run.pinned) Icon(Icons.Default.PushPin, "Pinned", Modifier.padding(end = 6.dp).size(16.dp), tint = palette.primary)
+                    Text(run.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                }
+                val small = MaterialTheme.typography.bodySmall
+                Text("${run.referenceName} → ${run.currentName}", color = palette.onSurfaceVariant, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${run.driftedFeatures} of ${run.totalFeatures} drifted", color = palette.onSurfaceVariant, style = small)
+                Text(dateTime(run.createdAt), color = palette.onSurfaceVariant, style = small)
+            }
             if (!selecting) Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Options for ${run.title}") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Options for ${run.title}", tint = palette.onSurfaceVariant) }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text(if (run.pinned) "Unpin" else "Pin to top") }, onClick = { menu = false; onPin() })
@@ -149,7 +152,6 @@ private fun RunCard(
                 }
             }
         }
-        RunFacts(run)
     }
 }
 

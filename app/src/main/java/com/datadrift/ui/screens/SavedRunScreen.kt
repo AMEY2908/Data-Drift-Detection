@@ -5,9 +5,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -34,16 +36,20 @@ fun SavedRunScreen(viewModel: HistoryViewModel, runId: Long, onBack: () -> Unit)
         val data = saved ?: return@Page
         item {
             Panel {
-                RunFacts(data.run)
-                Metric("High severity", "${data.run.highDrift}")
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    RunRing(data.run)
+                    Column(Modifier.weight(1f)) { RunFacts(data.run) }
+                }
                 Note("Saved scores only. Compare the files again to see charts.")
             }
         }
-        items(data.columns.sortedBy { it.position }, key = { it.id }) { column ->
-            Panel({ open = if (open == column.id) null else column.id }, Modifier.animateContentSize()) {
-                Heading(column.feature)
-                Metric(column.type, column.severity, tone(column.severity))
-                Metric("Drift score", number(column.score))
+        itemsIndexed(data.columns.sortedBy { it.position }, key = { _, column -> column.id }) { place, column ->
+            Panel({ open = if (open == column.id) null else column.id }, Modifier.enter(place).animateContentSize()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Heading(column.feature, Modifier.weight(1f))
+                    Badge(column.severity)
+                }
+                Metric(column.type, if (column.severity == "Not compared") "No score" else "Score ${number(column.score)}")
                 if (open == column.id) ColumnHistory(viewModel, data.run, column) else Note("Tap for the reason and trend")
             }
         }
@@ -69,7 +75,7 @@ internal fun Trend(points: List<TrendPoint>) {
     val line = palette.primary
     val grid = palette.outlineVariant
     val surface = palette.surface
-    val shades = points.map { tone(it.severity) }
+    val shades = points.map { fill(it.severity) }
     val shown = reveal()
     val top = points.maxOf { it.score }.coerceAtLeast(MEANINGFUL_CHANGE)
     Text("Trend across ${points.size} runs", fontWeight = FontWeight.SemiBold)
@@ -98,7 +104,7 @@ internal fun Trend(points: List<TrendPoint>) {
         }
     }
     val point = picked?.let(points::getOrNull) ?: points.last()
-    Text("${point.title}  ·  ${number(point.score)}  ·  ${point.severity}", fontWeight = FontWeight.SemiBold,
+    Text("${point.title}  ·  ${number(point.score)}  ·  ${levelName(point.severity)}", fontWeight = FontWeight.SemiBold,
         style = MaterialTheme.typography.bodyMedium)
     Note("${dateTime(point.createdAt)}  ·  top line is ${number(top)}. Tap a point for its score.")
 }
@@ -133,12 +139,12 @@ fun CompareRunsScreen(viewModel: HistoryViewModel, olderId: Long, newerId: Long,
             Panel {
                 Heading(change.feature)
                 Metric("Result", change.status.label, when (change.status) {
-                    RunChange.Status.WORSE -> palette.error
-                    RunChange.Status.IMPROVED -> palette.primary
+                    RunChange.Status.WORSE -> tone("High")
+                    RunChange.Status.IMPROVED -> tone("No Drift")
                     else -> palette.onSurface
                 })
-                change.before?.let { Metric("Older", "${it.severity} · ${number(it.score)}") }
-                change.after?.let { Metric("Newer", "${it.severity} · ${number(it.score)}") }
+                change.before?.let { Metric("Older", "${levelName(it.severity)} · ${number(it.score)}") }
+                change.after?.let { Metric("Newer", "${levelName(it.severity)} · ${number(it.score)}") }
                 if (change.before != null && change.after != null && change.status != RunChange.Status.UNKNOWN && abs(change.delta) >= 0.0005)
                     Metric("Change", (if (change.delta > 0) "+" else "") + number(change.delta))
             }

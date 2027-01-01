@@ -1,11 +1,13 @@
 package com.datadrift.data.history
 
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.TypeConverters
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -72,7 +74,14 @@ abstract class HistoryDao {
     }
 }
 
-@Database(entities = [SavedRun::class, SavedColumn::class], version = 1)
+@Database(
+    entities = [SavedRun::class, SavedColumn::class, Profile::class],
+    version = 2,
+    // Version 2 adds profiles. Saved runs are kept.
+    autoMigrations = [AutoMigration(from = 1, to = 2)]
+)
+@TypeConverters(ColumnSetupConverter::class)
 abstract class HistoryDatabase : RoomDatabase() {
     abstract fun dao(): HistoryDao
+    abstract fun profiles(): ProfileDao
 }

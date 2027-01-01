@@ -65,5 +65,8 @@ abstract class HistoryModule {
 
         @Provides
         fun dao(database: HistoryDatabase): HistoryDao = database.dao()
+
+        @Provides
+        fun profiles(database: HistoryDatabase): ProfileDao = database.profiles()
     }
 }

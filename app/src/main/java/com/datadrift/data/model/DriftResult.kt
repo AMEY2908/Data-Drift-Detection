@@ -40,15 +40,19 @@ data class DriftResult(
     val missingDrives: Boolean
         get() = missingSupported && missingPsi >= (if (shiftSupported) psi else 0.0)
 
+    /** Share of all rows whose value is blank or invalid. */
+    val referenceMissing: Double get() = missingShare(referenceExcluded, referenceCount)
+    val currentMissing: Double get() = missingShare(currentExcluded, currentCount)
+
+    private fun missingShare(excluded: Int, usable: Int) = if (excluded == 0) 0.0 else excluded.toDouble() / (excluded + usable)
+
     /** One sentence that explains the severity. */
     val reason: String
         get() {
-            fun percent(excluded: Int, usable: Int) = "${(100.0 * excluded / (excluded + usable)).roundToInt()}%"
+            fun percent(share: Double) = "${(100 * share).roundToInt()}%"
             return when {
                 driftDetected && missingDrives -> {
-                    val before = percent(referenceExcluded, referenceCount)
-                    val after = percent(currentExcluded, currentCount)
-                    "$severity because missing or invalid values went from $before to $after."
+                    "$severity because missing or invalid values went from ${percent(referenceMissing)} to ${percent(currentMissing)}."
                 }
                 driftDetected -> "$severity because the values shifted more than chance explains."
                 issue != null -> issue

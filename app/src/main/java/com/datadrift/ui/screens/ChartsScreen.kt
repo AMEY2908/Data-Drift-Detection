@@ -12,7 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.datadrift.ui.theme.DisplayFont
 import com.datadrift.ui.viewmodel.*
 
 
@@ -30,28 +34,13 @@ import com.datadrift.ui.viewmodel.*
         item {
             Panel {
                 Heading("Severity mix")
-                val levels=listOf("High","Medium","Low","No Drift","Not compared")
-                val shades=levels.map { tone(it) }
-                val counts=levels.map { level -> rows.count { it.severity == level } }
-                val shown=reveal()
-                Box(Modifier.align(Alignment.CenterHorizontally).size(150.dp),contentAlignment=Alignment.Center) {
-                    Canvas(Modifier.fillMaxSize().padding(12.dp)) {
-                        var start=-90f
-                        counts.forEachIndexed { i,count ->
-                            val angle=360f*count/rows.size*shown.value
-                            if(count>0) drawArc(shades[i],start,angle,false,
-                                style=androidx.compose.ui.graphics.drawscope.Stroke(16.dp.toPx()))
-                            start+=angle
-                        }
-                    }
-                    Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                        Heading("${state.summary.driftedFeatures} / ${rows.size}")
-                        Note("Drifted")
-                    }
+                Ring(levels.map { level -> rows.count { it.severity==level } to fill(level) },150.dp,16.dp,Modifier.align(Alignment.CenterHorizontally)) {
+                    CountUp(state.summary.driftedFeatures,TextStyle(fontFamily=DisplayFont,fontWeight=FontWeight.Bold,fontSize=36.sp),palette.onSurface)
+                    Note("of ${rows.size} drifted")
                 }
                 levels.forEach { level ->
                     val count=rows.count{it.severity==level}
-                    Track(level,"$count / ${rows.size}",count.toFloat()/rows.size,tone(level))
+                    if(count>0) Track(levelName(level),"$count / ${rows.size}",count.toFloat()/rows.size,fill(level))
                 }
             }
         }
@@ -63,7 +52,7 @@ import com.datadrift.ui.viewmodel.*
                 if(ranked.isEmpty()) Note("No feature changed more than chance explains.")
                 val max=(ranked.firstOrNull()?.driftScore ?: 0.0).coerceAtLeast(1e-12)
                 ranked.forEach { r ->
-                    Track(r.feature,number(r.driftScore),(r.driftScore/max).toFloat(),tone(r.severity))
+                    Track(r.feature,number(r.driftScore),(r.driftScore/max).toFloat(),fill(r.severity))
                     if(r.missingDrives) Note("From missing or invalid values")
                     val change=state.previousScores[r.feature]?.let { r.driftScore-it } ?: 0.0
                     if(kotlin.math.abs(change)>=0.0005) Note("Change since last run  "+(if(change>0) "+" else "")+number(change))

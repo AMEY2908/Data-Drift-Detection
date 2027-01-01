@@ -10,7 +10,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.datadrift.BuildConfig
 import com.datadrift.ui.viewmodel.*
 import com.datadrift.ui.theme.LocalAppearance
 
@@ -18,7 +20,8 @@ import com.datadrift.ui.theme.LocalAppearance
 import com.datadrift.data.alerts.AlertThreshold
 import kotlin.math.roundToInt
 
-@Composable fun SettingsScreen(currentThresholds:AlertThreshold,onThresholdsChanged:(AlertThreshold)->Unit,onBack:()->Unit) {
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun SettingsScreen(currentThresholds:AlertThreshold,profileName:String?,onThresholdsChanged:(AlertThreshold)->Unit) {
     val appearance=LocalAppearance.current
     val saveDraft = androidx.compose.runtime.saveable.listSaver<AlertThreshold,Any>(
         save = { listOf(it.lowThreshold,it.mediumThreshold,it.highThreshold,it.enableNotifications,
@@ -27,16 +30,15 @@ import kotlin.math.roundToInt
             it[4] as Boolean,it[5] as Boolean,it[6] as Boolean) }
     )
     var draft by rememberSaveable(stateSaver=saveDraft) { mutableStateOf(currentThresholds) }
-    Page("Settings",onBack) {
+    Page("Settings") {
         item {
             Panel {
                 Heading("Appearance")
-                listOf("System","Light","Dark").forEach { mode ->
-                    Row(Modifier.fillMaxWidth().clickable { appearance.select(mode) }.heightIn(min=48.dp),
-                        verticalAlignment=Alignment.CenterVertically) {
-                        RadioButton(appearance.mode==mode,onClick=null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(mode)
+                val modes=listOf("System","Light","Dark")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    modes.forEachIndexed { i,mode ->
+                        SegmentedButton(appearance.mode==mode,onClick={ appearance.select(mode) },
+                            shape=SegmentedButtonDefaults.itemShape(i,modes.size)) { Text(mode,fontWeight=FontWeight.Bold) }
                     }
                 }
             }
@@ -44,6 +46,7 @@ import kotlin.math.roundToInt
         item {
             Panel {
                 Heading("PSI thresholds")
+                if(profileName!=null) Text("Editing the profile “$profileName”",color=palette.primary,fontWeight=FontWeight.Bold)
                 Note("Saved thresholds apply to future comparisons. Keep Low below Medium and Medium below High.")
                 Limit("Low",draft.lowThreshold) { draft=draft.copy(lowThreshold=it) }
                 Limit("Medium",draft.mediumThreshold) { draft=draft.copy(mediumThreshold=it) }
@@ -64,14 +67,17 @@ import kotlin.math.roundToInt
         item {
             val valid=draft.lowThreshold<draft.mediumThreshold && draft.mediumThreshold<draft.highThreshold
             if(!valid) Text("Each threshold must be higher than the previous one.",color=palette.error)
-            Button(onClick={ onThresholdsChanged(draft); onBack() },enabled=valid,modifier=Modifier.fillMaxWidth()) { Text("Save analysis settings") }
+            val saved=draft==currentThresholds
+            MainButton(if(saved) "Saved" else "Save changes",enabled=valid && !saved) { onThresholdsChanged(draft) }
             TextButton(onClick={draft=AlertThreshold()}) { Text("Restore default thresholds and alerts") }
+            Note("DataDrift v"+BuildConfig.VERSION_NAME)
         }
     }
 }
 @Composable private fun Limit(label:String,x:Double,change:(Double)->Unit) {
     Metric(label,number(x))
-    Slider(value=(x*100).toFloat(),onValueChange={change(it.roundToInt()/100.0)},valueRange=1f..100f,steps=98)
+    Slider(value=(x*100).toFloat(),onValueChange={change(it.roundToInt()/100.0)},valueRange=1f..100f,steps=98,
+        colors=SliderDefaults.colors(inactiveTrackColor=palette.surfaceVariant,activeTickColor=Color.Transparent,inactiveTickColor=Color.Transparent))
 }
 @Composable private fun Toggle(label:String,value:Boolean,change:(Boolean)->Unit) {
     Row(verticalAlignment=Alignment.CenterVertically) {

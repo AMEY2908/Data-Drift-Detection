@@ -137,43 +137,53 @@ fun getSeverity(psi: Double): String = when {
 
 private fun List<String>.numbers() = mapNotNull { it.toDoubleOrNull()?.takeIf(Double::isFinite) }
 
+/** The files do not have the same columns. [unmatched] names those found in only one of them. */
+class HeaderMismatch(message: String, val unmatched: Set<String>, val shared: Int) : IllegalArgumentException(message)
+
 fun detectDrift(
     referenceRows: List<Map<String, String>>,
     currentRows: List<Map<String, String>>,
+    setup: ColumnSetup = ColumnSetup(),
     /** Called before each column with its number and the total. May throw to stop the analysis. */
     onColumn: (Int, Int) -> Unit = { _, _ -> }
 ): List<DriftResult> {
     if (referenceRows.isEmpty() || currentRows.isEmpty()) return emptyList()
-    val columns = referenceRows.first().keys
-    val currentColumns = currentRows.first().keys
-    require(columns.isNotEmpty()) { "Reference CSV has no columns." }
-    require(columns == currentColumns) {
+    val header = referenceRows.first().keys
+    val currentHeader = currentRows.first().keys
+    require(header.isNotEmpty()) { "Reference CSV has no columns." }
+    // Skipped columns do not have to exist in both files.
+    val columns = header - setup.skipped
+    val currentColumns = currentHeader - setup.skipped
+    require(columns.isNotEmpty() || currentColumns.isNotEmpty()) { "Every column is skipped. Choose at least one to compare." }
+    if (columns != currentColumns) {
         fun describe(names: Set<String>) = names.joinToString(limit = 4) {
             val clean = it.replace('\n', ' ').replace('\r', ' ')
             if (clean.length > 36) clean.take(35) + "…" else clean
         }
         val missing = columns - currentColumns
         val extra = currentColumns - columns
-        buildString {
-            append("CSV headers differ.")
+        val message = buildString {
+            append("Some columns are in only one file.")
             if (missing.isNotEmpty()) append("\nOnly in Reference — " + describe(missing))
             if (extra.isNotEmpty()) append("\nOnly in Current — " + describe(extra))
-            append("\nSelect a matching pair or check spelling and capitalization.")
+            append("\nCheck spelling and capitalization, or compare without these columns.")
         }
+        throw HeaderMismatch(message, missing + extra, shared = (columns intersect currentColumns).size)
     }
-    require(referenceRows.all { it.keys == columns } && currentRows.all { it.keys == columns }) {
+    require(referenceRows.all { it.keys == header } && currentRows.all { it.keys == currentHeader }) {
         "A data row has different columns from its header."
     }
     return columns.mapIndexed { i, name ->
         onColumn(i + 1, columns.size)
-        compareColumn(name, referenceRows, currentRows)
+        compareColumn(name, referenceRows, currentRows, setup.types[name])
     }
 }
 
 private fun compareColumn(
     name: String,
     referenceRows: List<Map<String, String>>,
-    currentRows: List<Map<String, String>>
+    currentRows: List<Map<String, String>>,
+    chosenType: ColumnType?
 ): DriftResult {
     fun values(rows: List<Map<String, String>>) =
         rows.mapNotNull { it.getValue(name).trim().takeIf(String::isNotEmpty) }
@@ -181,7 +191,7 @@ private fun compareColumn(
     val cur = values(currentRows)
     // Fall back to Current for the type when Reference is blank.
     val typeSource = ref.ifEmpty { cur }
-    val numeric = typeSource.isNotEmpty() && typeSource.numbers().size * 2 >= typeSource.size
+    val numeric = typeSource.isNotEmpty() && (chosenType ?: detectType(typeSource)) == ColumnType.NUMBER
     val a = if (numeric) ref.numbers().toDoubleArray().apply { sort() } else null
     val b = if (numeric) cur.numbers().toDoubleArray().apply { sort() } else null
     val refCount = a?.size ?: ref.size
