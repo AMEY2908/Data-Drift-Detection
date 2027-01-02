@@ -111,7 +111,7 @@ object StatisticsCalculator {
                     featureName = stats.featureName,
                     issueType = "missing",
                     severity = if (stats.missingPercent > 50.0) "high" else "medium",
-                    message = "Missing values: ${String.format("%.1f%%", stats.missingPercent)}"
+                    message = "Missing values: ${String.format(java.util.Locale.US, "%.1f%%", stats.missingPercent)}"
                 )
             )
         }
@@ -124,7 +124,7 @@ object StatisticsCalculator {
                         featureName = stats.featureName,
                         issueType = "outlier",
                         severity = "medium",
-                        message = "Outliers detected: ${stats.outlierCount} (${String.format("%.1f%%", outlierPercent)})"
+                        message = "Outliers detected: ${stats.outlierCount} (${String.format(java.util.Locale.US, "%.1f%%", outlierPercent)})"
                     )
                 )
             }
@@ -139,7 +139,7 @@ object StatisticsCalculator {
                         featureName = stats.featureName,
                         issueType = "sparsity",
                         severity = "medium",
-                        message = "Heavily imbalanced: '${stats.topCategory}' dominates (${String.format("%.1f%%", domination * 100)})"
+                        message = "Heavily imbalanced: '${stats.topCategory}' dominates (${String.format(java.util.Locale.US, "%.1f%%", domination * 100)})"
                     )
                 )
             }
@@ -151,7 +151,7 @@ object StatisticsCalculator {
                     featureName = stats.featureName,
                     issueType = "range",
                     severity = "low",
-                    message = "Data quality score: ${String.format("%.0f%%", stats.dataQualityScore)}"
+                    message = "Data quality score: ${String.format(java.util.Locale.US, "%.0f%%", stats.dataQualityScore)}"
                 )
             )
         }

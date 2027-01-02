@@ -62,7 +62,7 @@ class AlertManager(private var thresholds: AlertThreshold = AlertThreshold()) {
 
     private fun generateAlertMessage(result: DriftResult): String {
         return when (result.severity) {
-            "Low" -> "Low drift in '${result.feature}' (PSI: ${String.format("%.4f", result.psi)}). Monitor closely."
+            "Low" -> "Low drift in '${result.feature}' (PSI: ${String.format(java.util.Locale.US, "%.4f", result.psi)}). Monitor closely."
             "Medium" -> "Moderate drift detected in '${result.feature}'. Investigation recommended."
             "High" -> "CRITICAL: Severe drift in '${result.feature}'! Model retraining advised."
             else -> "Drift check: '${result.feature}' status: ${result.severity}"
