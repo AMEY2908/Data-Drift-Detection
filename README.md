@@ -1,8 +1,14 @@
 # DataDrift for Android
 
+[![Android](https://github.com/AMEY2908/Data-Drift-Detection/actions/workflows/android.yml/badge.svg)](https://github.com/AMEY2908/Data-Drift-Detection/actions/workflows/android.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **[v1.2.0](https://github.com/AMEY2908/Data-Drift-Detection/tree/v1.2.0) · Kotlin · Jetpack Compose · Android 8.0+**
 
 Compare a baseline CSV with a newer snapshot to find which columns changed, how far they moved and which values drove the shift. DataDrift runs the analysis on your device.
+
+![Midnight theme: Home, Results, Feature details and History](docs/images/midnight.png)
+
+![Vivid theme: the same four screens](docs/images/vivid.png)
 
 [Try the sample](#try-the-sample) · [Read the metrics](#read-the-metrics) · [Validation](#validation) · [Build and test](#build-and-test)
 
@@ -58,9 +64,13 @@ The KS calculation advances both empirical distributions past tied observations 
 
 ## Validation
 
-The v1.2.0 debug build passed **33 local tests** with the optional [UCI Bank Marketing](https://doi.org/10.24432/C5K306) comparison enabled. The check used the first and last 5,000 records from `bank-full.csv` in their original order.
+Every pull request builds the app and runs lint and **82 tests**. They cover the statistics, CSV parsing, database upgrades, reports and the view model, and they drive the real app through comparing, history, columns and sharing. One test needs the [UCI Bank Marketing](https://doi.org/10.24432/C5K306) data and is skipped without it.
 
-| Comparison | High | Medium | Low | No drift |
+**False alarms.** On 1,000 generated pairs of unchanged, normally distributed files, a plain PSI threshold flagged 99.7% of pairs with 50 rows and 96.0% with 100 rows. With the permutation test, DataDrift flags 5.6% and 3.2%. It still catches 99.5% of shifts of one standard deviation at 100 rows, but only 84.8% at 50 rows. The [full benchmark](validation/README.md#detection-benchmark) covers more sizes and kinds of change.
+
+**Real data.** This check used the first and last 5,000 records from `bank-full.csv` in their original order.
+
+| Comparison | High | Medium | Low | Stable |
 | --- | ---: | ---: | ---: | ---: |
 | First 5,000 vs. last 5,000 | 10 | 2 | 0 | 5 |
 | First 5,000 vs. themselves | 0 | 0 | 0 | 17 |
@@ -79,7 +89,7 @@ All 17 Wasserstein or Jensen–Shannon scores agreed with independent SciPy calc
 
 ## Build and test
 
-Open the repository root in Android Studio. Set Gradle JDK to **21**, install Android SDK Platform **34** and Build Tools **35.0.0**, then sync. The wrapper uses Gradle 8.13 with Android Gradle Plugin 8.10.1. Kotlin and the Compose compiler plugin use 2.2.21.
+Open the repository root in Android Studio. Set Gradle JDK to **21**, install Android SDK Platform **36** and Build Tools **35.0.0**, then sync. The wrapper uses Gradle 8.13 with Android Gradle Plugin 8.10.1. Kotlin and the Compose compiler plugin use 2.2.21.
 
 **Windows PowerShell**
 
@@ -93,6 +103,8 @@ Open the repository root in Android Studio. Set Gradle JDK to **21**, install An
 bash gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
+The first test run downloads an Android image for Robolectric, so it needs an internet connection.
+
 The `fast` build variant has release optimizations and the debug key. Select it under **Build Variants** in Android Studio to judge real speed on a phone.
 
 The standard run skips the banking test unless `BANK_CSV_DIR` is set. See the [validation guide](validation/README.md) for setup.
@@ -105,6 +117,17 @@ The standard run skips the banking test unless `BANK_CSV_DIR` is set. See the [v
 - [History](app/src/main/java/com/datadrift/data/history) — Room database, repository, run comparison and profiles, supplied by Hilt.
 - [Reports](app/src/main/java/com/datadrift/data/report) — PDF and CSV output.
 - [Compose screens](app/src/main/java/com/datadrift/ui/screens) — import, results, charts, feature details and settings.
+
+## Roadmap
+
+- Check a chosen folder in the background and notify when a new file drifts
+- Read larger files in chunks, beyond 100,000 rows
+- Open Excel files and semicolon-separated CSVs
+- Use a date column to show when drift started
+
+## License
+
+[MIT](LICENSE) © Amey Verma
 
 ## Credits
 
