@@ -25,9 +25,9 @@ jobs:
           java-version: 21
           cache: gradle
       - name: Lint and test
-        run: bash gradlew :app:lintDebug :app:testDebugUnitTest --stacktrace
+        run: bash gradlew -I .github/mirror.init.gradle :app:lintDebug :app:testDebugUnitTest --stacktrace
       - name: Build the debug and optimized apps
-        run: bash gradlew :app:assembleDebug :app:assembleFast
+        run: bash gradlew -I .github/mirror.init.gradle :app:assembleDebug :app:assembleFast
       - name: Keep the reports when something fails
         if: failure()
         uses: actions/upload-artifact@v7

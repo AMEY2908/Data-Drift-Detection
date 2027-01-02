@@ -1,0 +1,25 @@
+// Used only by GitHub Actions. Maven Central limits shared build machines (HTTP 429),
+// so try Google's public copy of it first. Anything missing there still comes from Maven Central.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2'
+
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = mirror }
+        google()
+        gradlePluginPortal()
+        mavenCentral()
+    }
+    settings.dependencyResolutionManagement.repositories {
+        maven { url = mirror }
+        google()
+        mavenCentral()
+    }
+}
+
+// Robolectric downloads its Android image itself while the tests run.
+allprojects {
+    tasks.withType(Test).configureEach {
+        systemProperty 'robolectric.dependency.repo.id', 'mirror'
+        systemProperty 'robolectric.dependency.repo.url', mirror
+    }
+}
